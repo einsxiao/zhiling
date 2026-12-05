@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>M07 工作区列表</title>
+<link rel="stylesheet" href="_shared.css">
+<style>
+  body, .screen { background: #FFFFFF; }
+
+  .hdr { flex: 0 0 48px; height: 48px; display: flex; align-items: center; padding: 0 16px; border-bottom: 1px solid #EDEFF3; background: #fff; }
+  .hdr .h-title { font-size: 20px; font-weight: 700; letter-spacing: .2px; }
+
+  /* 桌面选择栏 */
+  .deskbar { flex: 0 0 40px; height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 16px; border-bottom: 1px solid #EDEFF3; color: #4B5563; }
+  .deskbar .dname { flex: 1; min-width: 0; font-size: 14px; font-weight: 500; color: #17181A; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .deskbar .dstat { font-size: 11px; color: #9CA3AF; }
+  .odot { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 8px; background: #2ECC71; }
+  .odot.off { background: #B0B0B0; }
+
+  .wlist { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+  .wrow { display: flex; align-items: center; padding: 13px 16px; border-bottom: 1px solid #F1F3F6; }
+  .wmain { flex: 1; min-width: 0; }
+  .wtitle { display: flex; align-items: center; gap: 6px; }
+  .wtitle .dot { width: 8px; height: 8px; border-radius: 50%; background: #2ECC71; flex: 0 0 8px; }
+  .wtitle .dot.off { background: #B0B0B0; }
+  .wtitle .dot.prep { background: #F39C12; }
+  .wname { font-size: 17px; font-weight: 600; color: #17181A; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .badge2 { display: inline-flex; align-items: center; gap: 3px; height: 20px; padding: 0 6px; border-radius: 10px; font-size: 11px; font-weight: 500; flex: 0 0 auto; margin-left: 2px; }
+  .badge2.run { color: #3498DB; background: rgba(52,152,219,.12); }
+  .badge2.wait { color: #F5A623; background: rgba(245,166,35,.14); }
+  .badge2.prep { color: #F39C12; background: rgba(243,156,18,.14); }
+  .wpath { font-size: 12px; color: #9CA3AF; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wmeta { font-size: 12px; color: #B0B4BB; margin-top: 3px; }
+
+  .wfoot { flex: 0 0 auto; padding: 16px 0 8px; text-align: center; font-size: 13px; color: #C0C4CA; }
+
+  .ti { display: flex; align-items: center; height: 22px; }
+</style>
+</head>
+<body>
+<div class="screen">
+  <div class="statusbar">
+    <span>9:41</span>
+    <span class="sb-right">
+      <span class="sb-bars"><i></i><i></i><i></i><i></i></span>
+      <span class="sb-wifi"><svg width="16" height="12" viewBox="0 0 16 12"><path d="M8 10.6l2-2.4a3 3 0 00-4 0l2 2.4z" fill="#17181A"/><path d="M8 4.2c1.6 0 3.1.6 4.2 1.7l1.4-1.6A8.3 8.3 0 008 2C5.8 2 3.8 2.8 2.4 4.3l1.4 1.6A6.1 6.1 0 018 4.2z" fill="#17181A"/></svg></span>
+      <span class="sb-batt"></span>
+    </span>
+  </div>
+
+  <div class="hdr"><div class="h-title">工作区</div></div>
+
+  <div class="deskbar">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#4B5563" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.6" width="18" height="12" rx="2"/><path d="M9 20h6M12 16.6V20"/></svg>
+    <span class="dname">示例桌面</span>
+    <span class="odot"></span>
+    <span class="dstat">桌面在线</span>
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#9CA3AF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+  </div>
+
+  <div class="wlist">
+    <div class="wrow">
+      <div class="wmain">
+        <div class="wtitle">
+          <span class="dot"></span>
+          <span class="wname">示例工作区</span>
+          <span class="badge2 run">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#3498DB" stroke-width="2.2" stroke-linecap="round"><path d="M20.2 12a8.2 8.2 0 1 1-2.4-5.8"/><path d="M20.4 4.2v4.2h-4.2"/></svg>
+            运行中
+          </span>
+        </div>
+        <div class="wpath">D:/work/demo  ·  示例桌面</div>
+        <div class="wmeta">12 个会话</div>
+      </div>
+    </div>
+
+    <div class="wrow">
+      <div class="wmain">
+        <div class="wtitle">
+          <span class="dot"></span>
+          <span class="wname">品牌官网改版</span>
+          <span class="badge2 wait">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#F5A623" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.2"/><path d="M9.9 9.4a2.2 2.2 0 1 1 3.1 2c-.6.3-1 .9-1 1.6v.3"/><circle cx="12" cy="16.6" r=".9" fill="#F5A623" stroke="none"/></svg>
+            等待回答
+          </span>
+        </div>
+        <div class="wpath">D:/work/site  ·  示例桌面</div>
+        <div class="wmeta">8 个会话</div>
+      </div>
+    </div>
+
+    <div class="wrow">
+      <div class="wmain">
+        <div class="wtitle">
+          <span class="dot prep"></span>
+          <span class="wname">数据看板</span>
+          <span class="badge2 prep">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#F39C12" stroke-width="2.2" stroke-linecap="round"><path d="M20.2 12a8.2 8.2 0 1 1-2.4-5.8"/><path d="M20.4 4.2v4.2h-4.2"/></svg>
+            准备中…
+          </span>
+        </div>
+        <div class="wpath">D:/work/dashboard  ·  示例桌面</div>
+        <div class="wmeta">5 个会话</div>
+      </div>
+    </div>
+
+    <div class="wrow">
+      <div class="wmain">
+        <div class="wtitle">
+          <span class="dot"></span>
+          <span class="wname">移动端联调</span>
+        </div>
+        <div class="wpath">D:/work/mobile  ·  示例桌面</div>
+        <div class="wmeta">3 个会话</div>
+      </div>
+    </div>
+
+    <div class="wrow">
+      <div class="wmain">
+        <div class="wtitle">
+          <span class="dot off"></span>
+          <span class="wname">旧版归档</span>
+        </div>
+        <div class="wpath">E:/archive/legacy  ·  示例桌面</div>
+        <div class="wmeta">暂无会话</div>
+      </div>
+    </div>
+
+    <div class="wrow">
+      <div class="wmain">
+        <div class="wtitle">
+          <span class="dot"></span>
+          <span class="wname">文档与手册</span>
+        </div>
+        <div class="wpath">D:/work/docs  ·  示例桌面</div>
+        <div class="wmeta">6 个会话</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="wfoot">已全部加载</div>
+
+  <div class="tabbar">
+    <div class="tab">
+      <span class="ti"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.6 18.4h9.4a3.9 3.9 0 0 0 .7-7.74 4.9 4.9 0 0 0-9.42-.9A3.62 3.62 0 0 0 6.6 18.4Z"/><rect x="9.9" y="10.6" width="3.2" height="5.2" rx="1.6"/><path d="M8.6 13.6a2.9 2.9 0 0 0 5.8 0"/></svg></span>
+      <span>司诏</span>
+    </div>
+    <div class="tab on">
+      <span class="ti"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.4 7.4A1.8 1.8 0 0 1 5.2 5.6h3.9l2 2.2h7.7a1.8 1.8 0 0 1 1.8 1.8v7.6a1.8 1.8 0 0 1-1.8 1.8H5.2a1.8 1.8 0 0 1-1.8-1.8V7.4Z"/></svg></span>
+      <span>工作区</span>
+    </div>
+    <div class="tab">
+      <span class="ti"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.6A2.6 2.6 0 0 1 6.6 4h10.8A2.6 2.6 0 0 1 20 6.6v6.8a2.6 2.6 0 0 1-2.6 2.6H9.4L5.4 20v-4H6.6A2.6 2.6 0 0 1 4 13.4V6.6Z"/></svg></span>
+      <span>问答</span>
+    </div>
+    <div class="tab">
+      <span class="ti"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.2" r="3.4"/><path d="M5.4 19.6c0-3.2 3-5.4 6.6-5.4s6.6 2.2 6.6 5.4"/></svg></span>
+      <span>我</span>
+    </div>
+    <div class="home-ind"></div>
+  </div>
+</div>
+</body>
+</html>

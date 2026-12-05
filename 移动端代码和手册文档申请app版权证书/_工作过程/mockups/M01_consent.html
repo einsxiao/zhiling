@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>M01 首启隐私同意</title>
+<link rel="stylesheet" href="_shared.css">
+<style>
+  body, .screen { background: #F2F2F7; }
+
+  /* 条款正文区（真实页面为长滚动；示意图保留标题、4 条数据项、4 个小节标题与底部按钮） */
+  .doc { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; padding: 16px 24px 0; }
+  .doc h1 { font-size: 24px; font-weight: 700; line-height: 32px; letter-spacing: .2px; }
+  .ver { font-size: 12px; color: #7C828C; margin-top: 6px; }
+  .intro { font-size: 13.5px; line-height: 21px; color: #5F6570; margin-top: 14px; }
+
+  .sec { margin-top: 14px; }
+  .sec h2 { font-size: 14.5px; font-weight: 600; line-height: 22px; color: #17181A; }
+  .sec p { font-size: 13.5px; line-height: 20px; color: #5F6570; margin-top: 3px; }
+  .bullets { margin-top: 6px; display: flex; flex-direction: column; gap: 5px; }
+  .bullets .b { display: flex; gap: 7px; font-size: 13.5px; line-height: 20px; color: #5F6570; }
+  .bullets .b i { color: #3780FF; font-style: normal; line-height: 20px; }
+  .bullets .b span { flex: 1; }
+
+  .links { margin-top: 12px; }
+  .links .lb { font-size: 12px; color: #7C828C; }
+  .links .lr { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 6px; }
+  .links a { font-size: 13.5px; color: #3780FF; text-decoration: none; }
+
+  .foot { flex: 0 0 auto; padding: 8px 24px 20px; background: #F2F2F7; }
+  .foot .btn-primary { height: 50px; }
+  .foot .txt { height: 44px; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 500; color: #3780FF; margin-top: 4px; }
+</style>
+</head>
+<body>
+<div class="screen">
+  <div class="statusbar">
+    <span>9:41</span>
+    <span class="sb-right">
+      <span class="sb-bars"><i></i><i></i><i></i><i></i></span>
+      <span class="sb-wifi"><svg width="16" height="12" viewBox="0 0 16 12"><path d="M8 10.6l2-2.4a3 3 0 00-4 0l2 2.4z" fill="#17181A"/><path d="M8 4.2c1.6 0 3.1.6 4.2 1.7l1.4-1.6A8.3 8.3 0 008 2C5.8 2 3.8 2.8 2.4 4.3l1.4 1.6A6.1 6.1 0 018 4.2z" fill="#17181A"/></svg></span>
+      <span class="sb-batt"></span>
+    </span>
+  </div>
+
+  <div class="doc">
+    <h1>隐私保护提示</h1>
+    <div class="ver">隐私政策版本 2026-11</div>
+    <p class="intro">为了向你提供账号登录、对话、文件与任务协作能力，知令需要处理下列信息。请先阅读《用户协议》与《隐私政策》，再决定是否同意。</p>
+
+    <section class="sec">
+      <h2>我们处理哪些信息</h2>
+      <div class="bullets">
+        <div class="b"><i>•</i><span>账号信息：手机号或邮箱、用户名、密码（服务端加密存储）、登录验证码。</span></div>
+        <div class="b"><i>•</i><span>设备信息：设备标识（device_id）、设备名称、机型、系统版本、App 版本、平台类型。</span></div>
+        <div class="b"><i>•</i><span>使用内容：对话正文、提示词、附件、语音输入转写文本、司诏任务与交付文件索引。</span></div>
+        <div class="b"><i>•</i><span>故障信息：系统或应用商店提供的崩溃日志、你在应用内提交的反馈内容。</span></div>
+      </div>
+    </section>
+
+    <section class="sec">
+      <h2>用途</h2>
+      <p>账号登录、对话与任务执行、文件预览与分享…</p>
+    </section>
+
+    <section class="sec">
+      <h2>第三方与共享</h2>
+      <p>对话内容发送给所选大模型；文件存于自有服务器…</p>
+    </section>
+
+    <section class="sec">
+      <h2>保存期限</h2>
+      <p>账号存续期间保存；本机会话缓存按容量自动清理…</p>
+    </section>
+
+    <section class="sec">
+      <h2>你的权利与撤回方式</h2>
+      <p>可在「设置 → 关于 → 隐私与同意」查看并撤回…</p>
+    </section>
+
+    <div class="links">
+      <div class="lb">阅读完整条款</div>
+      <div class="lr"><a>《用户协议》</a><a>《隐私政策》</a><a>《数据与隐私说明》</a></div>
+    </div>
+  </div>
+
+  <div class="foot">
+    <div class="btn-primary">同意并继续</div>
+    <div class="txt">不同意</div>
+  </div>
+</div>
+</body>
+</html>

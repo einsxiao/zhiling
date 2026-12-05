@@ -1,0 +1,27 @@
+{
+  "generated_at": "2026-12-04 17:33:48",
+  "source_root": "D:/work/zhilingapp",
+  "include_dirs": [
+    "app",
+    "src",
+    "components",
+    "constants",
+    "modules",
+    "plugins"
+  ],
+  "file_count": 602,
+  "file_list_sha256": "ab3dd069586bdeb0ac293fdcd5be7c9e106f6acbbe0b8cf1526a9f082bbaaa99",
+  "raw_lines": 206903,
+  "kept_lines": 192353,
+  "stream_lines": 208310,
+  "wrap_mode": "pt",
+  "wrap_limit": 476.0,
+  "longest_raw_line": 920,
+  "longest_raw_file": "src/components/chat/WelcomeArea.tsx",
+  "sanitize_hits": 10,
+  "selected_lines": 3000,
+  "first_line": "/**",
+  "last_line": "}",
+  "first_page_last_line": "  return (",
+  "last_page_first_line": "    || 0"
+}

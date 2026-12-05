@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>M18 合伙人中心</title>
+<link rel="stylesheet" href="_shared.css">
+<style>
+  body, .screen { background: #F4F6FA; }
+  .statusbar { background: #FFFFFF; }
+  .navbar { background: #FFFFFF; }
+  .content { padding: 0 0 20px; overflow: hidden; }
+
+  .sect { font-size: 13px; color: #6B7280; margin: 15px 20px 7px; font-weight: 500; }
+  .grp { margin: 0 16px; background: #FFFFFF; border-radius: 14px; overflow: hidden; }
+  .pad { padding: 15px 16px; }
+
+  .stats { font-size: 14px; color: #17181A; line-height: 20px; }
+  .stats b { font-weight: 600; }
+  .rule { font-size: 12px; color: #6B7280; line-height: 18px; margin-top: 6px; }
+
+  .code-row { display: flex; align-items: center; height: 50px; padding: 0 16px; }
+  .code-ic { width: 26px; display: flex; justify-content: flex-start; color: #3780FF; }
+  .code-t { flex: 1; font-size: 15px; font-weight: 500; }
+  .code-v { font-size: 15px; font-weight: 600; letter-spacing: 1.5px; color: #17181A; }
+  .copy { margin-left: 10px; color: #3780FF; display: flex; }
+
+  .link-box { margin: 0 16px 12px; padding: 10px 12px; background: #F4F6FA; border-radius: 8px; font-size: 12px; color: #6B7280; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .joined-row { display: flex; align-items: center; gap: 12px; }
+  .joined-row .k { font-size: 12px; font-weight: 600; color: #17181A; }
+  .joined-row .v { font-size: 12px; color: #17181A; }
+  .signed { font-size: 12px; color: #6B7280; margin-top: 5px; }
+
+  .actions { margin: 14px 16px 0; }
+  .btn { height: 46px; border-radius: 12px; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 15px; font-weight: 600; }
+  .btn + .btn { margin-top: 10px; }
+  .btn.primary { background: #3780FF; color: #FFFFFF; }
+  .btn.ghost { background: #FFFFFF; border: 1px solid #E3E6EB; color: #3780FF; }
+  .btn.soft { background: #EBF2FF; color: #3780FF; }
+
+  .foot { text-align: center; font-size: 11px; color: #B0B4BB; margin-top: 16px; }
+</style>
+</head>
+<body>
+<div class="screen">
+  <div class="statusbar">
+    <span>9:41</span>
+    <span class="sb-right">
+      <span class="sb-bars"><i></i><i></i><i></i><i></i></span>
+      <span class="sb-wifi"><svg width="16" height="12" viewBox="0 0 16 12"><path d="M8 10.6l2-2.4a3 3 0 00-4 0l2 2.4z" fill="#17181A"/><path d="M8 4.2c1.6 0 3.1.6 4.2 1.7l1.4-1.6A8.3 8.3 0 008 2C5.8 2 3.8 2.8 2.4 4.3l1.4 1.6A6.1 6.1 0 018 4.2z" fill="#17181A"/></svg></span>
+      <span class="sb-batt"></span>
+    </span>
+  </div>
+
+  <div class="navbar">
+    <div class="nb-left">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#17181A" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5.4 8.4 12l6.6 6.6"/></svg>
+    </div>
+    <div class="nb-title">合伙人</div>
+  </div>
+
+  <div class="content">
+    <div class="sect">知令合伙人计划</div>
+    <div class="grp">
+      <div class="pad">
+        <div class="stats">已邀请 <b>2</b> · 累计分红 <b>¥0.00</b> · 可提现 <b>¥0.00</b></div>
+        <div class="rule">好友通过你的链接注册后，好友注册起 20 年内，其消费对应毛利的 20% 将作为长期分红返给你，可提现或转余额</div>
+        <div class="rule">好友绑定手机号并完成首次对话，立得 ¥20 现金分红（注册后 30 天内）</div>
+      </div>
+    </div>
+
+    <div class="grp" style="margin-top:12px;padding-bottom:0;">
+      <div class="code-row">
+        <span class="code-ic">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4.6h6.2l9.4 9.4-6.2 6.2L4 10.8V4.6Z"/><circle cx="8.2" cy="8.8" r="1.3"/></svg>
+        </span>
+        <span class="code-t">邀请码</span>
+        <span class="code-v">ZL8K2M</span>
+        <span class="copy">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8.6" y="8.6" width="10.8" height="10.8" rx="1.8"/><path d="M15.4 8.6V6a1.8 1.8 0 0 0-1.8-1.8H6a1.8 1.8 0 0 0-1.8 1.8v7.6A1.8 1.8 0 0 0 6 15.4h2.6"/></svg>
+        </span>
+      </div>
+      <div class="link-box">https://zhiling.plus/profile/partner/?code=ZL8K2M</div>
+    </div>
+
+    <div class="grp" style="margin-top:12px;">
+      <div class="pad">
+        <div class="joined-row">
+          <span class="k">实名信息</span>
+          <span class="v">张**</span>
+        </div>
+        <div class="signed">已签署 · 协议 v1.2 · 2026-11-20</div>
+      </div>
+    </div>
+
+    <div class="actions">
+      <div class="btn primary">打开合伙人看板</div>
+      <div class="btn ghost">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5.6" r="2.6"/><circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="18.4" r="2.6"/><path d="m8.3 10.8 7.4-3.9M8.3 13.2l7.4 3.9"/></svg>
+        分享邀请
+      </div>
+      <div class="btn ghost">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8.6" y="8.6" width="10.8" height="10.8" rx="1.8"/><path d="M15.4 8.6V6a1.8 1.8 0 0 0-1.8-1.8H6a1.8 1.8 0 0 0-1.8 1.8v7.6A1.8 1.8 0 0 0 6 15.4h2.6"/></svg>
+        复制链接
+      </div>
+      <div class="btn soft">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4.6h5.4V10M19 5 12.6 11.4"/><path d="M18.4 13.6v4.8a1.6 1.6 0 0 1-1.6 1.6H5.2a1.6 1.6 0 0 1-1.6-1.6V6.8a1.6 1.6 0 0 1 1.6-1.6h4.6"/></svg>
+        在浏览器中打开合伙人页
+      </div>
+    </div>
+
+    <div class="foot">https://zhiling.plus/profile/partner/</div>
+  </div>
+</div>
+</body>
+</html>

@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>M12 文件预览</title>
+<link rel="stylesheet" href="_shared.css">
+<style>
+  body, .screen { background: #FFFFFF; }
+
+  .fp-head { flex: 0 0 auto; display: flex; align-items: center; gap: 4px; padding: 9px 14px 10px; background: #FFFFFF; border-bottom: 1px solid #EDEFF3; }
+  .fp-back { width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; color: #17181A; }
+  .fp-titlebtn { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 2px 2px; }
+  .fp-doc { color: #3780FF; display: flex; flex: 0 0 auto; }
+  .fp-name { font-size: 16px; font-weight: 600; color: #17181A; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 190px; }
+  .fp-chev { color: #9CA3AF; display: flex; flex: 0 0 auto; }
+  .fp-close { margin-left: auto; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; color: #17181A; flex: 0 0 30px; }
+
+  .fp-meta { flex: 0 0 auto; height: 38px; display: flex; align-items: center; padding: 0 14px; border-bottom: 1px solid #EDEFF3; background: #FFFFFF; }
+  .fp-meta .m { font-size: 12px; color: #9CA3AF; }
+  .fp-meta .right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+  .seg2 { display: flex; border: 1px solid #E3E6EB; border-radius: 7px; overflow: hidden; }
+  .seg2 span { height: 24px; padding: 0 9px; display: flex; align-items: center; font-size: 11px; color: #6B7280; }
+  .seg2 span.on { background: #EBF2FF; color: #3780FF; font-weight: 600; }
+  .fs-btn { color: #4B5563; display: flex; }
+
+  .fp-body { flex: 1 1 auto; min-height: 0; padding: 18px 20px; overflow: hidden; }
+  .md h1 { font-size: 21px; line-height: 30px; font-weight: 700; color: #17181A; }
+  .md h2 { font-size: 16px; line-height: 24px; font-weight: 700; color: #17181A; margin-top: 18px; }
+  .md p { font-size: 14px; line-height: 23px; color: #374151; margin-top: 8px; }
+  .md ul { margin: 6px 0 0 0; list-style: none; }
+  .md li { position: relative; padding-left: 16px; font-size: 14px; line-height: 23px; color: #374151; }
+  .md li::before { content: ""; position: absolute; left: 4px; top: 9px; width: 5px; height: 5px; border-radius: 50%; background: #9CA3AF; }
+  .md .quote { margin-top: 12px; padding: 8px 12px; border-left: 3px solid #CFE0FF; background: #F7F9FC; font-size: 13px; line-height: 21px; color: #6B7280; }
+  .code { margin-top: 12px; background: #F6F8FA; border: 1px solid #EDEFF3; border-radius: 8px; padding: 10px 12px; font-family: "Cascadia Mono", "Consolas", monospace; font-size: 12px; line-height: 20px; color: #24292F; }
+  .code .cm { color: #6E7781; }
+  .code .kw { color: #CF222E; }
+
+  /* 标题下拉菜单 */
+  .menu-mask { position: absolute; inset: 0; background: transparent; z-index: 20; }
+  .fmenu { position: absolute; top: 150px; left: 146px; width: 232px; background: #FFFFFF; border-radius: 12px; box-shadow: 0 10px 30px rgba(16,24,40,.18), 0 0 0 1px rgba(0,0,0,.06); z-index: 30; overflow: hidden; }
+  .fmenu .mi { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 14px; font-size: 15px; color: #17181A; border-bottom: 1px solid #F1F3F6; }
+  .fmenu .mi:last-child { border-bottom: none; }
+  .fmenu .mi .mic { color: #4B5563; display: flex; flex: 0 0 18px; }
+  .fmenu .mi.danger { color: #D92D20; }
+  .fmenu .mi.danger .mic { color: #D92D20; }
+</style>
+</head>
+<body>
+<div class="screen">
+  <div class="statusbar">
+    <span>9:41</span>
+    <span class="sb-right">
+      <span class="sb-bars"><i></i><i></i><i></i><i></i></span>
+      <span class="sb-wifi"><svg width="16" height="12" viewBox="0 0 16 12"><path d="M8 10.6l2-2.4a3 3 0 00-4 0l2 2.4z" fill="#17181A"/><path d="M8 4.2c1.6 0 3.1.6 4.2 1.7l1.4-1.6A8.3 8.3 0 008 2C5.8 2 3.8 2.8 2.4 4.3l1.4 1.6A6.1 6.1 0 018 4.2z" fill="#17181A"/></svg></span>
+      <span class="sb-batt"></span>
+    </span>
+  </div>
+
+  <div class="fp-head">
+    <span class="fp-back">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5.4 8.4 12l6.6 6.6"/></svg>
+    </span>
+    <span class="fp-titlebtn">
+      <span class="fp-doc">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.4 3.6h7l4.2 4.2v12.6H6.4z"/><path d="M13.2 3.8v4.2h4.2M9 12h6M9 15.4h6"/></svg>
+      </span>
+      <span class="fp-name">项目说明.md</span>
+      <span class="fp-chev">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+      </span>
+    </span>
+    <span class="fp-close">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+    </span>
+  </div>
+
+  <div class="fp-meta">
+    <span class="m">4.2 KB · 96 行</span>
+    <span class="right">
+      <span class="seg2"><span>源码</span><span class="on">预览</span></span>
+      <span class="fs-btn">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4.6h4.4M20 9V4.6h-4.4M4 15v4.4h4.4M20 15v4.4h-4.4"/></svg>
+      </span>
+    </span>
+  </div>
+
+  <div class="fp-body">
+    <div class="md">
+      <h1>项目说明</h1>
+      <p>这是「示例工作区」的说明文档，用于展示移动端 Markdown 预览效果。预览内容由桌面端文件同步而来。</p>
+
+      <h2>快速开始</h2>
+      <ul>
+        <li>打开桌面端并保持在线，等待工作区出现在列表中</li>
+        <li>在移动端选择工作区，新建会话并发送指令</li>
+        <li>会话产生的文件可直接点击预览，无需手动下载</li>
+      </ul>
+
+      <h2 style="margin-top:42px;">本地运行</h2>
+      <div class="code"><span class="cm"># 安装依赖</span><br>npm install<br><span class="cm"># 启动开发服务</span><br><span class="kw">npm</span> run start</div>
+      <p>更多说明请查看工作区内的其他文档。</p>
+    </div>
+  </div>
+
+  <div class="menu-mask"></div>
+  <div class="fmenu">
+    <div class="mi">
+      <span class="mic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4.6h5.4V10M19 5 12.6 11.4"/><path d="M18.4 13.6v4.8a1.6 1.6 0 0 1-1.6 1.6H5.2a1.6 1.6 0 0 1-1.6-1.6V6.8a1.6 1.6 0 0 1 1.6-1.6h4.6"/></svg></span>
+      用其他应用打开
+    </div>
+    <div class="mi">
+      <span class="mic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3.8 2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.5 10l5.9-.8L12 3.8Z"/></svg></span>
+      收藏
+    </div>
+    <div class="mi">
+      <span class="mic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5.6" r="2.6"/><circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="18.4" r="2.6"/><path d="m8.3 10.8 7.4-3.9M8.3 13.2l7.4 3.9"/></svg></span>
+      分享
+    </div>
+    <div class="mi">
+      <span class="mic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.6 10.6 12 15l4.4-4.4"/><path d="M4.6 17.4v1.6a1.4 1.4 0 0 0 1.4 1.4h12a1.4 1.4 0 0 0 1.4-1.4v-1.6"/></svg></span>
+      下载
+    </div>
+    <div class="mi danger">
+      <span class="mic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.6 6.8h14.8M9.2 6.8V4.6h5.6v2.2M6.4 6.8l.9 13h9.4l.9-13M10 10.4v6M14 10.4v6"/></svg></span>
+      删除本地副本
+    </div>
+    <div class="mi">
+      <span class="mic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8.6" y="8.6" width="10.8" height="10.8" rx="1.8"/><path d="M15.4 8.6V6a1.8 1.8 0 0 0-1.8-1.8H6a1.8 1.8 0 0 0-1.8 1.8v7.6A1.8 1.8 0 0 0 6 15.4h2.6"/></svg></span>
+      复制路径
+    </div>
+  </div>
+</div>
+</body>
+</html>

@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>M04 扫码登录</title>
+<link rel="stylesheet" href="_shared.css">
+<style>
+  body, .screen { background: #14161A; }
+  /* 深色相机预览：仅用深灰渐变示意，不模拟真实照片 */
+  .screen.qr {
+    background:
+      radial-gradient(120% 62% at 50% 46%, #262A32 0%, #1A1D23 52%, #14161A 100%);
+  }
+
+  /* 状态栏深色适配 */
+  .qr .statusbar { color: #FFFFFF; }
+  .qr .sb-bars i { background: #FFFFFF; }
+  .qr .sb-batt { border-color: #FFFFFF; }
+  .qr .sb-batt::before { background: #FFFFFF; }
+  .qr .sb-batt::after { background: #FFFFFF; }
+  .qr .statusbar svg path { fill: #FFFFFF; }
+
+  .cam { position: relative; flex: 1 1 auto; min-height: 0; }
+
+  .toolbar { position: absolute; top: 8px; left: 20px; right: 20px; display: flex; align-items: flex-start; justify-content: space-between; }
+  .tbtn { width: 44px; height: 44px; border-radius: 22px; background: rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; color: #fff; }
+  .tbtn svg { display: block; }
+
+  .frame { position: absolute; top: 243px; left: 70px; width: 250px; height: 250px; }
+  .corner { position: absolute; width: 22px; height: 22px; }
+  .tl { top: 0; left: 0; border-top: 3px solid #fff; border-left: 3px solid #fff; }
+  .tr { top: 0; right: 0; border-top: 3px solid #fff; border-right: 3px solid #fff; }
+  .bl { bottom: 0; left: 0; border-bottom: 3px solid #fff; border-left: 3px solid #fff; }
+  .br { bottom: 0; right: 0; border-bottom: 3px solid #fff; border-right: 3px solid #fff; }
+  .scanline { position: absolute; left: 4px; right: 4px; top: 118px; height: 2px; }
+  .scanline span { display: block; width: 70%; height: 2px; margin: 0 auto; border-radius: 1px; background: #00E676; box-shadow: 0 0 10px 1px rgba(0,230,118,.85); }
+
+  .bottom { position: absolute; top: 519px; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; }
+  .hint { font-size: 15px; line-height: 21px; color: rgba(255,255,255,.86); }
+  .tools { display: flex; justify-content: space-around; width: 330px; margin-top: 38px; }
+  .titem { display: flex; flex-direction: column; align-items: center; gap: 5px; color: #fff; }
+  .titem span { font-size: 12px; color: rgba(255,255,255,.75); }
+  .titem.dim { opacity: .42; }
+</style>
+</head>
+<body>
+<div class="screen qr">
+  <div class="statusbar">
+    <span>9:41</span>
+    <span class="sb-right">
+      <span class="sb-bars"><i></i><i></i><i></i><i></i></span>
+      <span class="sb-wifi"><svg width="16" height="12" viewBox="0 0 16 12"><path d="M8 10.6l2-2.4a3 3 0 00-4 0l2 2.4z" fill="#FFFFFF"/><path d="M8 4.2c1.6 0 3.1.6 4.2 1.7l1.4-1.6A8.3 8.3 0 008 2C5.8 2 3.8 2.8 2.4 4.3l1.4 1.6A6.1 6.1 0 018 4.2z" fill="#FFFFFF"/></svg></span>
+      <span class="sb-batt"></span>
+    </span>
+  </div>
+
+  <div class="cam">
+    <div class="toolbar">
+      <div class="tbtn">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round"><path d="M6.6 6.6 17.4 17.4M17.4 6.6 6.6 17.4"/></svg>
+      </div>
+      <div class="tbtn">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13.4 2.8 6.4 13.4h4.3l-.8 7.8 6.9-10.8h-4.3l.9-7.6Z"/></svg>
+      </div>
+    </div>
+
+    <div class="frame">
+      <div class="corner tl"></div>
+      <div class="corner tr"></div>
+      <div class="corner bl"></div>
+      <div class="corner br"></div>
+      <div class="scanline"><span></span></div>
+    </div>
+
+    <div class="bottom">
+      <div class="hint">将二维码放入框内，即可自动扫描</div>
+      <div class="tools">
+        <div class="titem">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.6" y="4.6" width="16.8" height="14.8" rx="2.6"/><circle cx="9" cy="9.6" r="1.6"/><path d="m4.8 17.2 4.4-4.2 3.4 3 2.6-2.4 4 3.8"/></svg>
+          <span>相册</span>
+        </div>
+        <div class="titem dim">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2.6v2.6H14zM19.6 14v2.6M14 19.6h2.6M19.6 19.6h.1"/></svg>
+          <span>我的二维码</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>M13 设置首页（我）</title>
+<link rel="stylesheet" href="_shared.css">
+<style>
+  body, .screen { background: #F4F6FA; }
+  .statusbar { background: #FFFFFF; }
+
+  .hdr { flex: 0 0 48px; height: 48px; display: flex; align-items: center; padding: 0 10px 0 16px; border-bottom: 1px solid #EDEFF3; background: #FFFFFF; }
+  .hdr .h-title { font-size: 20px; font-weight: 700; letter-spacing: .2px; }
+  .hdr .h-right { margin-left: auto; display: flex; align-items: center; }
+  .hbtn { width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; color: #17181A; }
+
+  .scroll { flex: 1 1 auto; min-height: 0; overflow: hidden; padding-bottom: 6px; }
+
+  .pcard { margin: 12px 16px 0; background: #FFFFFF; border-radius: 14px; padding: 14px; display: flex; align-items: center; gap: 13px; box-shadow: 0 1px 4px rgba(16,24,40,.04); }
+  .pav { width: 52px; height: 52px; border-radius: 26px; background: #3780FF; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-size: 22px; font-weight: 700; flex: 0 0 52px; }
+  .pinfo { flex: 1; min-width: 0; }
+  .pname { font-size: 20px; font-weight: 600; line-height: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pline { font-size: 12px; color: #6B7280; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pcontact { display: flex; align-items: center; gap: 5px; margin-top: 3px; font-size: 12px; color: #6B7280; }
+  .pcontact svg { flex: 0 0 auto; color: #9CA3AF; }
+  .pchev { color: #C7CBD1; display: flex; }
+
+  .sect { font-size: 13px; color: #6B7280; margin: 15px 20px 7px; font-weight: 500; }
+  .grp { margin: 0 16px; background: #FFFFFF; border-radius: 14px; overflow: hidden; }
+  .srow { display: flex; align-items: center; gap: 12px; padding: 0 14px; height: 50px; border-bottom: 1px solid #F1F3F6; background: #FFFFFF; }
+  .srow:last-child { border-bottom: none; }
+  .sic { width: 26px; height: 26px; display: flex; align-items: center; justify-content: center; color: #3780FF; flex: 0 0 26px; }
+  .sic.gray { color: #6B7280; }
+  .st { flex: 1; min-width: 0; font-size: 15px; font-weight: 500; }
+  .sv { font-size: 14px; color: #6B7280; white-space: nowrap; }
+  .arw { color: #C7CBD1; display: flex; flex: 0 0 auto; }
+
+  .quick { display: flex; gap: 12px; margin: 10px 16px 0; }
+  .qbtn { flex: 1; height: 44px; border-radius: 12px; background: #EBF2FF; border: 1px solid #E3E6EB; display: flex; align-items: center; justify-content: center; gap: 6px; color: #3780FF; font-size: 14px; font-weight: 600; }
+
+  .stats { display: flex; align-items: center; padding: 12px 10px; border-top: 1px solid #F1F3F6; }
+  .metric { flex: 1; text-align: center; }
+  .metric .v { font-size: 17px; font-weight: 700; color: #17181A; line-height: 24px; }
+  .metric .l { font-size: 12px; color: #6B7280; }
+  .vsep { width: 1px; height: 26px; background: #EDEFF3; }
+
+  .filing { text-align: center; font-size: 11px; color: #B0B4BB; margin-top: 16px; }
+
+  .ti { display: flex; align-items: center; height: 22px; }
+</style>
+</head>
+<body>
+<div class="screen">
+  <div class="statusbar">
+    <span>9:41</span>
+    <span class="sb-right">
+      <span class="sb-bars"><i></i><i></i><i></i><i></i></span>
+      <span class="sb-wifi"><svg width="16" height="12" viewBox="0 0 16 12"><path d="M8 10.6l2-2.4a3 3 0 00-4 0l2 2.4z" fill="#17181A"/><path d="M8 4.2c1.6 0 3.1.6 4.2 1.7l1.4-1.6A8.3 8.3 0 008 2C5.8 2 3.8 2.8 2.4 4.3l1.4 1.6A6.1 6.1 0 018 4.2z" fill="#17181A"/></svg></span>
+      <span class="sb-batt"></span>
+    </span>
+  </div>
+
+  <div class="hdr">
+    <div class="h-title">我</div>
+    <div class="h-right">
+      <span class="hbtn">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5a1 1 0 0 1 1-1h3M20 8V5a1 1 0 0 0-1-1h-3M4 16v3a1 1 0 0 0 1 1h3M20 16v3a1 1 0 0 1-1 1h-3M3 12h18"/></svg>
+      </span>
+    </div>
+  </div>
+
+  <div class="scroll">
+    <div class="pcard">
+      <div class="pav">示</div>
+      <div class="pinfo">
+        <div class="pname">示例用户</div>
+        <div class="pline">zhiling_demo</div>
+        <div class="pcontact">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5.4" width="18" height="13.2" rx="2.2"/><path d="m4 7 8 6 8-6"/></svg>
+          user@example.com
+        </div>
+        <div class="pcontact">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.2 3.6h3l1.6 4-2 1.4a12 12 0 0 0 5.8 5.8l1.4-2 4 1.6v3a2 2 0 0 1-2.2 2A16.6 16.6 0 0 1 4.2 5.8a2 2 0 0 1 2-2.2Z"/></svg>
+          138****0000
+        </div>
+      </div>
+      <span class="pchev">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m9.6 6 6 6-6 6"/></svg>
+      </span>
+    </div>
+
+    <div class="sect">账户与资产</div>
+    <div class="grp">
+      <div class="srow">
+        <span class="sic">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.8" y="6" width="18.4" height="12" rx="2.2"/><path d="M2.8 10.2h18.4M16.4 14.6h1.8"/></svg>
+        </span>
+        <span class="st">账户余额</span>
+        <span class="sv">¥0.00</span>
+        <span class="arw"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9.6 6 6 6-6 6"/></svg></span>
+      </div>
+      <div class="srow">
+        <span class="sic">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.4 8.2V6.8A1.4 1.4 0 0 1 4.8 5.4h14.4a1.4 1.4 0 0 1 1.4 1.4v1.4a2.6 2.6 0 0 0 0 5.2v1.4a1.4 1.4 0 0 1-1.4 1.4H4.8a1.4 1.4 0 0 1-1.4-1.4v-1.4a2.6 2.6 0 0 0 0-5.2Z"/><path d="M14.6 5.6v12.4" stroke-dasharray="2 2.4"/></svg>
+        </span>
+        <span class="st">Token券</span>
+        <span class="sv">3 张</span>
+        <span class="arw"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9.6 6 6 6-6 6"/></svg></span>
+      </div>
+    </div>
+    <div class="quick">
+      <div class="qbtn">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.8" y="6" width="18.4" height="12" rx="2.2"/><path d="M2.8 10.2h18.4M16.4 14.6h1.8"/></svg>
+        充值
+      </div>
+      <div class="qbtn">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4.6h6.2l9.4 9.4-6.2 6.2L4 10.8V4.6Z"/><circle cx="8.2" cy="8.8" r="1.3"/></svg>
+        兑换券码
+      </div>
+    </div>
+
+    <div class="sect">合伙人</div>
+    <div class="grp">
+      <div class="srow" style="height:54px;">
+        <span class="sic">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.4 7.4 9 4.2l3 2.2 3-2.2 4.6 3.2-2.2 3v9.4H6.6V10.2l-2.2-2.8Z"/><path d="M9 12.2v3.4M15 12.2v3.4"/></svg>
+        </span>
+        <div style="flex:1;min-width:0;">
+          <div class="st">知令合伙人计划</div>
+          <div style="font-size:12px;color:#9CA3AF;margin-top:1px;">邀请码 ZL8K2M · 点击查看详情</div>
+        </div>
+        <span class="arw"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9.6 6 6 6-6 6"/></svg></span>
+      </div>
+      <div class="stats">
+        <div class="metric"><div class="v">2</div><div class="l">已邀请</div></div>
+        <div class="vsep"></div>
+        <div class="metric"><div class="v">¥0.00</div><div class="l">累计分红</div></div>
+        <div class="vsep"></div>
+        <div class="metric"><div class="v">¥0.00</div><div class="l">可提现</div></div>
+      </div>
+    </div>
+
+    <div class="sect">更多</div>
+    <div class="grp">
+      <div class="srow" style="height:58px;">
+        <span class="sic gray">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 12h3M11 12h9M4 17h9M17 17h3"/><circle cx="16" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="17" r="2"/></svg>
+        </span>
+        <div style="flex:1;min-width:0;">
+          <div class="st">更多设置</div>
+          <div style="font-size:12px;color:#9CA3AF;margin-top:1px;">偏好设置 · 设备与同步 · 关于与支持</div>
+        </div>
+        <span class="arw"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9.6 6 6 6-6 6"/></svg></span>
+      </div>
+    </div>
+
+    <div class="filing">备案号: 陕ICP备2025080168号-2A</div>
+  </div>
+
+  <div class="tabbar">
+    <div class="tab">
+      <span class="ti"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.6 18.4h9.4a3.9 3.9 0 0 0 .7-7.74 4.9 4.9 0 0 0-9.42-.9A3.62 3.62 0 0 0 6.6 18.4Z"/><rect x="9.9" y="10.6" width="3.2" height="5.2" rx="1.6"/><path d="M8.6 13.6a2.9 2.9 0 0 0 5.8 0"/></svg></span>
+      <span>司诏</span>
+    </div>
+    <div class="tab">
+      <span class="ti"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.4 7.4A1.8 1.8 0 0 1 5.2 5.6h3.9l2 2.2h7.7a1.8 1.8 0 0 1 1.8 1.8v7.6a1.8 1.8 0 0 1-1.8 1.8H5.2a1.8 1.8 0 0 1-1.8-1.8V7.4Z"/></svg></span>
+      <span>工作区</span>
+    </div>
+    <div class="tab">
+      <span class="ti"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.6A2.6 2.6 0 0 1 6.6 4h10.8A2.6 2.6 0 0 1 20 6.6v6.8a2.6 2.6 0 0 1-2.6 2.6H9.4L5.4 20v-4H6.6A2.6 2.6 0 0 1 4 13.4V6.6Z"/></svg></span>
+      <span>问答</span>
+    </div>
+    <div class="tab on">
+      <span class="ti"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.2" r="3.4"/><path d="M5.4 19.6c0-3.2 3-5.4 6.6-5.4s6.6 2.2 6.6 5.4"/></svg></span>
+      <span>我</span>
+    </div>
+    <div class="home-ind"></div>
+  </div>
+</div>
+</body>
+</html>

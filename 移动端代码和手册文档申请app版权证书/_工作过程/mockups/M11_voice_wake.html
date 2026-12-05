@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>M11 语音唤醒设置</title>
+<link rel="stylesheet" href="_shared.css">
+<style>
+  body, .screen { background: #F4F6FA; }
+  .statusbar { background: #FFFFFF; }
+  .navbar { background: #FFFFFF; }
+  .content { padding: 0 16px 16px; overflow: hidden; }
+
+  .sect { font-size: 13px; color: #6B7280; margin: 16px 4px 8px; font-weight: 500; }
+  .sect:first-child { margin-top: 12px; }
+
+  .grp { background: #FFFFFF; border-radius: 14px; overflow: hidden; }
+  .srow { display: flex; align-items: center; gap: 12px; padding: 13px 14px; border-bottom: 1px solid #F1F3F6; background: #FFFFFF; }
+  .srow:last-child { border-bottom: none; }
+  .sic { width: 30px; height: 30px; border-radius: 9px; background: #EBF2FF; color: #3780FF; display: flex; align-items: center; justify-content: center; flex: 0 0 30px; }
+  .sic.ic-plug { background: #F1F3F6; color: #6B7280; }
+  .smain { flex: 1; min-width: 0; }
+  .st { font-size: 15px; font-weight: 500; display: flex; align-items: center; gap: 6px; }
+  .ss { font-size: 12px; color: #9CA3AF; margin-top: 2px; line-height: 17px; }
+  .sv { font-size: 14px; color: #6B7280; display: flex; align-items: center; gap: 6px; white-space: nowrap; flex: 0 0 auto; }
+  .dot-g { width: 7px; height: 7px; border-radius: 50%; background: #12B76A; display: inline-block; }
+
+  .sw { width: 46px; height: 28px; border-radius: 14px; background: #3780FF; position: relative; flex: 0 0 46px; }
+  .sw::after { content: ""; position: absolute; top: 2px; right: 2px; width: 24px; height: 24px; border-radius: 50%; background: #FFFFFF; box-shadow: 0 1px 3px rgba(0,0,0,.18); }
+
+  .notice { padding: 0 16px 11px; font-size: 12px; color: #9CA3AF; line-height: 17px; }
+
+  .words { padding: 12px 14px 14px; }
+  .ta { border: 1px solid #E3E6EB; border-radius: 10px; padding: 10px 12px; font-size: 15px; line-height: 25px; color: #17181A; min-height: 96px; }
+  .hint { font-size: 12px; color: #9CA3AF; margin-top: 8px; line-height: 17px; }
+  .acts { display: flex; justify-content: flex-end; gap: 10px; margin-top: 12px; }
+  .btn-reset { height: 40px; padding: 0 16px; border: 1px solid #E3E6EB; border-radius: 10px; display: flex; align-items: center; font-size: 15px; color: #6B7280; background: #FFFFFF; }
+  .btn-save { height: 40px; padding: 0 22px; border-radius: 10px; background: #3780FF; color: #FFFFFF; font-size: 15px; font-weight: 600; display: flex; align-items: center; }
+  .footnote { font-size: 12px; color: #B0B4BB; text-align: center; margin-top: 14px; line-height: 17px; }
+</style>
+</head>
+<body>
+<div class="screen">
+  <div class="statusbar">
+    <span>9:41</span>
+    <span class="sb-right">
+      <span class="sb-bars"><i></i><i></i><i></i><i></i></span>
+      <span class="sb-wifi"><svg width="16" height="12" viewBox="0 0 16 12"><path d="M8 10.6l2-2.4a3 3 0 00-4 0l2 2.4z" fill="#17181A"/><path d="M8 4.2c1.6 0 3.1.6 4.2 1.7l1.4-1.6A8.3 8.3 0 008 2C5.8 2 3.8 2.8 2.4 4.3l1.4 1.6A6.1 6.1 0 018 4.2z" fill="#17181A"/></svg></span>
+      <span class="sb-batt"></span>
+    </span>
+  </div>
+
+  <div class="navbar">
+    <div class="nb-left">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#17181A" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5.4 8.4 12l6.6 6.6"/></svg>
+    </div>
+    <div class="nb-title">语音唤醒</div>
+  </div>
+
+  <div class="content">
+    <div class="sect">语音唤醒</div>
+    <div class="grp">
+      <div class="srow">
+        <span class="sic">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9.2" y="3.2" width="5.6" height="10" rx="2.8"/><path d="M6.2 11.2a5.8 5.8 0 0 0 11.6 0M12 17v3.4"/></svg>
+        </span>
+        <div class="smain">
+          <div class="st">启用语音唤醒</div>
+          <div class="ss">唤醒词检测完全在本地运行，音频不会离开设备</div>
+        </div>
+        <span class="sw"></span>
+      </div>
+
+      <div class="srow">
+        <span class="sic ic-plug">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3.4v5M15 3.4v5M6.4 8.4h11.2v3.2a5.6 5.6 0 0 1-11.2 0V8.4Z"/><path d="M12 17.2v3.4"/></svg>
+        </span>
+        <div class="smain">
+          <div class="st">后台监听 <span class="tag tag-gray" style="height:18px;font-size:10px;">Android</span></div>
+          <div class="ss">锁屏或切到后台后继续监听唤醒词；麦克风与常驻通知保持，耗电会增加</div>
+        </div>
+        <span class="sw"></span>
+      </div>
+      <div class="notice">Android 系统限制：后台监听需在前台打开应用启动，不支持开机自启</div>
+
+      <div class="srow">
+        <span class="sic">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19.4v-5.2M9.7 19.4V9.6M14.3 19.4v-7.2M19 19.4V5.6"/></svg>
+        </span>
+        <div class="smain">
+          <div class="st">唤醒状态</div>
+        </div>
+        <span class="sv"><i class="dot-g"></i>正在监听…</span>
+      </div>
+    </div>
+
+    <div class="sect">唤醒词</div>
+    <div class="grp">
+      <div class="words">
+        <div class="ta">你好知令，你好司诏，你好小诏，你好小令</div>
+        <div class="hint">多个唤醒词用分号或逗号分隔（支持中英文）</div>
+        <div class="acts">
+          <span class="btn-reset">恢复默认</span>
+          <span class="btn-save">保存</span>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+</body>
+</html>

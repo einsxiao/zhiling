@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>M08 工作区详情（会话列表）</title>
+<link rel="stylesheet" href="_shared.css">
+<style>
+  body, .screen { background: #FFFFFF; }
+
+  /* 自绘头部：返回 + 工作区名/路径 + 新建会话 */
+  .wshdr { flex: 0 0 66px; height: 66px; display: flex; align-items: center; gap: 2px; padding: 6px 12px 8px 6px; border-bottom: 1px solid #EDEFF3; background: #fff; }
+  .hbtn { width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; color: #17181A; flex: 0 0 36px; }
+  .wt { flex: 1; min-width: 0; padding: 0 4px; }
+  .wtrow { display: flex; align-items: center; gap: 6px; }
+  .odot { width: 8px; height: 8px; border-radius: 50%; background: #2ECC71; flex: 0 0 8px; }
+  .wname { font-size: 20px; font-weight: 700; color: #17181A; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wsub { font-size: 11px; color: #9CA3AF; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* 置顶分组折叠条（展开态：图钉 + 数量 + 收起箭头） */
+  .pinbar { flex: 0 0 38px; height: 38px; display: flex; align-items: center; gap: 7px; padding: 0 14px; background: #EBF2FF; border-bottom: 1px solid #DCE7FF; }
+  .pcount { width: 18px; height: 18px; border-radius: 9px; background: rgba(55,128,255,.18); color: #3780FF; font-size: 11px; font-weight: 600; display: flex; align-items: center; justify-content: center; }
+  .pfill { flex: 1; }
+
+  .slist { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+  .srow { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid #F1F3F6; }
+  .smain { flex: 1; min-width: 0; }
+  .stitle { display: flex; align-items: center; gap: 5px; }
+  .stitle .name { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; color: #17181A; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .spin { color: #3780FF; display: flex; flex: 0 0 auto; }
+  .sprev { font-size: 13px; line-height: 18px; color: #8A9099; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .smodel { font-size: 11px; color: #B0B4BB; margin-top: 3px; }
+  .stime { font-size: 11px; color: #B0B4BB; flex: 0 0 auto; white-space: nowrap; }
+  .schev { color: #C7CBD1; display: flex; flex: 0 0 auto; }
+
+  .sfoot { flex: 0 0 auto; padding: 14px 0 6px; text-align: center; font-size: 13px; color: #C0C4CA; }
+
+  .ti { display: flex; align-items: center; height: 22px; }
+</style>
+</head>
+<body>
+<div class="screen">
+  <div class="statusbar">
+    <span>9:41</span>
+    <span class="sb-right">
+      <span class="sb-bars"><i></i><i></i><i></i><i></i></span>
+      <span class="sb-wifi"><svg width="16" height="12" viewBox="0 0 16 12"><path d="M8 10.6l2-2.4a3 3 0 00-4 0l2 2.4z" fill="#17181A"/><path d="M8 4.2c1.6 0 3.1.6 4.2 1.7l1.4-1.6A8.3 8.3 0 008 2C5.8 2 3.8 2.8 2.4 4.3l1.4 1.6A6.1 6.1 0 018 4.2z" fill="#17181A"/></svg></span>
+      <span class="sb-batt"></span>
+    </span>
+  </div>
+
+  <div class="wshdr">
+    <span class="hbtn">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></svg>
+    </span>
+    <div class="wt">
+      <div class="wtrow">
+        <span class="odot"></span>
+        <span class="wname">示例工作区</span>
+      </div>
+      <div class="wsub">D:/work/demo  ·  示例桌面</div>
+    </div>
+    <span class="hbtn">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.4"/><path d="M12 8.4v7.2M8.4 12h7.2"/></svg>
+    </span>
+  </div>
+
+  <div class="pinbar">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="#3780FF" stroke="none"><path d="M8.6 3.4h6.8v1.9l-1.2 1.2v4.5l2 2v1.5h-3.5v6.1l-.7 1.5-.7-1.5v-6.1H7.8v-1.5l2-2V6.5L8.6 5.3V3.4Z"/></svg>
+    <span class="pcount">2</span>
+    <span class="pfill"></span>
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#6B7280" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m6 15 6-6 6 6"/></svg>
+  </div>
+
+  <div class="slist">
+    <div class="srow">
+      <div class="smain">
+        <div class="stitle">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#3498DB" stroke-width="2.2" stroke-linecap="round"><path d="M20.2 12a8.2 8.2 0 1 1-2.4-5.8"/><path d="M20.4 4.2v4.2h-4.2"/></svg>
+          <span class="spin"><svg width="14" height="14" viewBox="0 0 24 24" fill="#3780FF" stroke="none"><path d="M8.6 3.4h6.8v1.9l-1.2 1.2v4.5l2 2v1.5h-3.5v6.1l-.7 1.5-.7-1.5v-6.1H7.8v-1.5l2-2V6.5L8.6 5.3V3.4Z"/></svg></span>
+          <span class="name">示例会话：季度报告摘要</span>
+        </div>
+        <div class="sprev">本季度营收环比增长 12%，主要来自企业客户续约…</div>
+        <div class="smodel">自动</div>
+      </div>
+      <span class="stime">2小时前</span>
+      <span class="schev"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m9.6 6 6 6-6 6"/></svg></span>
+    </div>
+
+    <div class="srow">
+      <div class="smain">
+        <div class="stitle">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#27AE60" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.2"/><path d="m8.4 12.2 2.5 2.5 4.7-4.9"/></svg>
+          <span class="spin"><svg width="14" height="14" viewBox="0 0 24 24" fill="#3780FF" stroke="none"><path d="M8.6 3.4h6.8v1.9l-1.2 1.2v4.5l2 2v1.5h-3.5v6.1l-.7 1.5-.7-1.5v-6.1H7.8v-1.5l2-2V6.5L8.6 5.3V3.4Z"/></svg></span>
+          <span class="name">示例会话：接口联调记录</span>
+        </div>
+        <div class="sprev">接口返回 401 时先刷新 token，再重试一次。</div>
+        <div class="smodel">自动</div>
+      </div>
+      <span class="stime">5小时前</span>
+      <span class="schev"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m9.6 6 6 6-6 6"/></svg></span>
+    </div>
+
+    <div class="srow">
+      <div class="smain">
+        <div class="stitle">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#F5A623" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.2"/><path d="M9.9 9.4a2.2 2.2 0 1 1 3.1 2c-.6.3-1 .9-1 1.6v.3"/><circle cx="12" cy="16.6" r=".9" fill="#F5A623" stroke="none"/></svg>
+          <span class="name">示例会话：需求评审</span>
+        </div>
+        <div class="sprev">等待你确认工具调用后继续执行。</div>
+        <div class="smodel">自动</div>
+      </div>
+      <span class="stime">12-03</span>
+      <span class="schev"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m9.6 6 6 6-6 6"/></svg></span>
+    </div>
+
+    <div class="srow">
+      <div class="smain">
+        <div class="stitle">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#E74C3C" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.2"/><path d="m9.4 9.4 5.2 5.2M14.6 9.4l-5.2 5.2"/></svg>
+          <span class="name">示例会话：构建失败排查</span>
+        </div>
+        <div class="sprev">构建在 lint 阶段中断：存在未使用变量。</div>
+        <div class="smodel">自动</div>
+      </div>
+      <span class="stime">12-02</span>
+      <span class="schev"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m9.6 6 6 6-6 6"/></svg></span>
+    </div>
+
+    <div class="srow">
+      <div class="smain">
+        <div class="stitle">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#95A5A6" stroke-width="1.9"><circle cx="12" cy="12" r="7.6"/></svg>
+          <span class="name">示例会话：周报草稿</span>
+        </div>
+        <div class="sprev">本周完成 3 个需求，下周补齐单元测试。</div>
+        <div class="smodel">自动</div>
+      </div>
+      <span class="stime">11-30</span>
+      <span class="schev"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m9.6 6 6 6-6 6"/></svg></span>
+    </div>
+
+    <div class="srow">
+      <div class="smain">
+        <div class="stitle">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#27AE60" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.2"/><path d="m8.4 12.2 2.5 2.5 4.7-4.9"/></svg>
+          <span class="name">示例会话：竞品资料整理</span>
+        </div>
+        <div class="sprev">已整理 5 家竞品的功能矩阵与定价区间。</div>
+        <div class="smodel">自动</div>
+      </div>
+      <span class="stime">11-28</span>
+      <span class="schev"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m9.6 6 6 6-6 6"/></svg></span>
+    </div>
+  </div>
+
+  <div class="sfoot">已全部加载</div>
+
+  <div class="tabbar">
+    <div class="tab">
+      <span class="ti"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.6 18.4h9.4a3.9 3.9 0 0 0 .7-7.74 4.9 4.9 0 0 0-9.42-.9A3.62 3.62 0 0 0 6.6 18.4Z"/><rect x="9.9" y="10.6" width="3.2" height="5.2" rx="1.6"/><path d="M8.6 13.6a2.9 2.9 0 0 0 5.8 0"/></svg></span>
+      <span>司诏</span>
+    </div>
+    <div class="tab on">
+      <span class="ti"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.4 7.4A1.8 1.8 0 0 1 5.2 5.6h3.9l2 2.2h7.7a1.8 1.8 0 0 1 1.8 1.8v7.6a1.8 1.8 0 0 1-1.8 1.8H5.2a1.8 1.8 0 0 1-1.8-1.8V7.4Z"/></svg></span>
+      <span>工作区</span>
+    </div>
+    <div class="tab">
+      <span class="ti"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.6A2.6 2.6 0 0 1 6.6 4h10.8A2.6 2.6 0 0 1 20 6.6v6.8a2.6 2.6 0 0 1-2.6 2.6H9.4L5.4 20v-4H6.6A2.6 2.6 0 0 1 4 13.4V6.6Z"/></svg></span>
+      <span>问答</span>
+    </div>
+    <div class="tab">
+      <span class="ti"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.2" r="3.4"/><path d="M5.4 19.6c0-3.2 3-5.4 6.6-5.4s6.6 2.2 6.6 5.4"/></svg></span>
+      <span>我</span>
+    </div>
+    <div class="home-ind"></div>
+  </div>
+</div>
+</body>
+</html>

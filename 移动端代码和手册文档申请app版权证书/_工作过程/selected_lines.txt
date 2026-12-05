@@ -1,0 +1,3000 @@
+/**
+ * 「工作区」页签内部页面的嵌套 Stack — 让「进入工作区后」的页面保留底部导航栏
+ *
+ * 结构约定（方案 D：URL 兼容；与 (tabs)/_layout.tsx 的声明配套）：
+ * - 本目录（(tabs)/(workspace)/）是 Tabs 的一个「正常按钮」屏幕
+ *   （`<Tabs.Screen name="(workspace)" options={{ title, headerShown: false, tab
+BarIcon }} />`；
+ *   分组名参与 screen name 匹配、不参与 URL 路径），其内部为本 Stack：
+ *   整个工作区体系（列表 → 会话列表 → 详情 → 新建会话）
+ *   共用同一嵌套栈，页面 push / 返回保留层级与过渡动画，底部导航栏（Tabs）常驻；
+ * - 路由 URL：工作区列表 → `/`；会话列表 → `/workspace/[id]`；
+ *   会话详情 → `/workspace/chat/[id]`；新建会话 → `/workspace/chat/__new__`
+ *   （旧路径 `/chat/...` 由根 Stack 的 Redirect 兜底页兼容）；
+ * - 头部机制：工作区体系四页（列表 / 会话列表 / 详情 / 新建）全部由页面自绘头部承
+载
+ *   （insets.top 适配，见 index.tsx、workspace/[id].tsx、workspace/chat/[id].tsx、
+ *   workspace/chat/__new__.tsx）；本 Stack 不提供系统 header（仅保留 headerSho
+wn: false 默认）；
+ * - 「输入状态时隐藏底部导航栏（等效高度为 0）」由 (tabs) 层的
+ *   tabBarHideOnKeyboard 统一处理：键盘弹起时导航栏收起并让出布局高度；
+ * - 深链/直入兜底（S2 定策，方案 A）：本布局导出 unstable_settings.initialRouteNa
+me='index'，
+ *   使「直接按 URL 进入」工作区子路由（如 `/workspace/chat/[id]`、`/workspace/[id
+]`）时，
+ *   URL→state 解析在嵌套栈底部补入 index（工作区列表）→ 系统返回按钮可直接回工
+作区列表
+ *   （离线实验核验：嵌套状态由单元素变为 [index, …]，URL/pathname 不变）；
+ *   应用内 push（司诏/通知等）的 payload 不含该锚点，「工作区栈尚未初始化」的直
+达场景
+ *   由 chat/[id] 页面内自绘返回兜底（S2 方案 B）。
+ */
+import { Stack } from 'expo-router';
+/**
+ * 深链/直入兜底（方案 A，S2 定策）：显式声明「工作区列表（index）」为嵌套栈的初
+始路由/栈底。
+ * - 作用一：URL 解析（getStateFromPath）在进入工作区子路由时把 index 补入嵌套
+栈底部
+ *   （返回链可用；详见文件头注释）；
+ * - 作用二：无状态初始化（如首次点击「工作区」页签）时，index 作为 routeNames 
+首位被选中
+ *   （与下方 <Stack.Screen name="index" /> 首位声明配套）。
+ * 注：应用内 push 不会携带该锚点（payload 仅含目标 screen），未初始化栈的直达场
+景
+ * 由 chat/[id].tsx 页面内自绘返回兜底（S2 方案 B）。
+ */
+export const unstable_settings = {
+  initialRouteName: 'index',
+};
+export default function WorkspaceStackLayout() {
+  return (
+    <Stack screenOptions={{ headerShown: false }}>
+      {/* 栈底（工作区列表）显式声明在首位：保证「无状态初始化」时的落点为工作区列
+表
+          （初始化取 routeNames[0]）。 */}
+      <Stack.Screen name="index" />
+    </Stack>
+  );
+}
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  FlatList,
+  Modal,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  type GestureResponderEvent,
+} from 'react-native';
+import { useColorScheme } from '@/components/useColorScheme';
+import { useFocusEffect } from 'expo-router/react-navigation';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { Text, View } from '@/components/Themed';
+import { TabHeader } from '@/src/components/common/TabHeader';
+import { getApiBaseUrl } from '@/src/api/config';
+import { router } from 'expo-router';
+import { useProjectStore } from '@/src/stores/projectStore';
+import { useDesktopStore } from '@/src/stores/desktopStore';
+import { DesktopSyncManager } from '@/src/services/DesktopSyncManager';
+import { listDesktopSessions, listProjects } from '@/src/api/projects';
+import type { Project } from '@/src/types/project';
+import RotateIndicator from '@/src/components/RotateIndicator';
+import StatusIcon, { STATUS_COLOR, STATUS_LABEL } from '@/src/components/w
+orkspace/StatusIcon';
+import { appPalette, schemeInvariantColors as SI } from '@/constants/SettingsThe
+me';
+import { useT } from '@/src/i18n';
+import { sortProjectsByActivity } from '@/src/utils/workspaceSort';
+import { useSyncPolling } from '@/src/hooks/useSyncPolling';
+import { SYNC_POLL_WORKSPACE_LIST_MS } from '@/src/constants/sync';
+import { runSyncCommand } from '@/src/utils/syncCommandGuard';
+function OnlineDot({ online, preparing }: { online?: boolean; preparing?: boolean }) 
+{
+  if (preparing) {
+    return (
+      <Text style={styles.dotPreparing}>●</Text>
+    );
+  }
+  return (
+    <Text style={online ? styles.dotOnline : styles.dotOffline}>
+      ●
+    </Text>
+  );
+}
+export default function ProjectsScreen() {
+  const projects = useProjectStore((s) => s.projects);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // ── 服务端分页加载状态 ──
+  const [serverPage, setServerPage] = useState(1);
+  const [serverHasMore, setServerHasMore] = useState(false);
+  const [serverLoadingMore, setServerLoadingMore] = useState(false);
+  const [serverProjects, setServerProjects] = useState<Project[]>([]);
+  const colorScheme = useColorScheme();
+  const isDark = colorScheme === 'dark';
+  const C = appPalette[isDark ? 'dark' : 'light'];
+  const t = useT();
+  // ── 长按上下文菜单状态 ──
+  const [contextMenuProject, setContextMenuProject] = useState<Project | null>(n
+ull);
+  const [contextMenuPosition, setContextMenuPosition] = useState<{ x: number; y
+: number } | null>(null);
+  const desktopOnline = useDesktopStore((s) => s.sessions.length > 0 && s.sessio
+ns.some((sess) => sess.is_online));
+  const syncManager = useRef(DesktopSyncManager.getInstance()).current;
+  // ── 桌面选择器状态 ──
+  const [desktopSheetVisible, setDesktopSheetVisible] = useState(false);
+  const desktopSessions = useDesktopStore((s) => s.sessions);
+  const currentDesktopId = syncManager.currentDesktopId;
+  // 当前连接的桌面信息
+  const currentDesktop = useMemo(() => {
+    if (!currentDesktopId) return null;
+    return desktopSessions.find((s) => s.desktop_id === currentDesktopId) || null;
+  }, [currentDesktopId, desktopSessions]);
+  // ── 初始化：获取桌面 ID → 连接 WS → 项目数据由 store 驱动 ──
+  const initSync = useCallback(async () => {
+    if (!getApiBaseUrl()) {
+      setError(__DEV__ ? t('workspace.apiNotConfigured') : t('workspace.cannotConn
+ectServer'));
+      setLoading(false);
+      return;
+    }
+    setError(null);
+    setLoading(true);
+    // P1-1：listDesktopSessions 失败 / 无在线桌面时，仍要按「最后连接的桌面」加载
+    // 工作区列表缓存（飞行模式冷启动、桌面离线冷启动）。缓存是加速层：
+    // 命中则列表可见，未命中也要结束 loading（不能无限转圈）。
+    let shouldLoadCacheFallback = false;
+    try {
+      // 唯一 HTTP 调用：获取桌面 ID 列表（不含 workspace_snapshot）
+      const res = await listDesktopSessions();
+      // 将所有桌面会话写入 desktopStore，供桌面选择器使用
+      useDesktopStore.getState().setSessions(res.sessions as any);
+      // 仅在无当前桌面时才连接第一个在线桌面
+      if (!syncManager.currentDesktopId) {
+        const onlineDesktop = res.sessions?.find((s) => s.is_online);
+        if (onlineDesktop) {
+          syncManager.connect(onlineDesktop.desktop_id);
+        } else {
+          // 无在线桌面（含桌面全离线）：不建连，但缓存路径必须参与
+          shouldLoadCacheFallback = true;
+        }
+      }
+    } catch (e: any) {
+      // 网络不可达（飞行模式）：无法列桌面，按设备级 lastDesktopId 读缓存
+      shouldLoadCacheFallback = true;
+      setError(e?.message || t('workspace.cannotConnectServer'));
+    } finally {
+      if (shouldLoadCacheFallback) {
+        try {
+          await syncManager.loadCachedWorkspaceList();
+        } catch {
+          // 缓存读取失败（无缓存/文件损坏）→ 空态；绝不阻塞 loading 收敛
+        }
+      }
+      setLoading(false);
+    }
+  }, [syncManager]);
+  // ── 首次加载服务端第 1 页工作区 ──
+  useEffect(() => {
+    if (!getApiBaseUrl()) return;
+    setServerPage(1);
+    setServerHasMore(false);
+    setServerProjects([]);
+    listProjects({ page: 1 })
+      .then(resp => {
+        setServerProjects(resp.projects);
+        setServerPage(resp.page);
+        setServerHasMore(resp.has_more);
+      })
+      .catch(() => {});
+  }, []);
+  // ── 页面挂载时初始化 ──
+  const firstFocus = useRef(true);
+  useEffect(() => {
+    initSync();
+    return () => {
+      // 页面卸载时不主动断开（保持后台同步）
+    };
+  }, [initSync]);
+  // ── 兜底轮询统一入口（F-19）：focus/AppState/WS 重连全部由 useSyncPolling 
+统一管理 ──
+  // 不检查 isConnected 守卫——未连接时 pullWorkspaceList 走 query 队列（按 desk
+topId + TTL），
+  // 重连后自动 flush；命令类消息不在此列（F-04：命令类离线直接失败）。
+  const pullWorkspaceList = useCallback(() => {
+    syncManager.reportMobileContext('workspace_list');
+    syncManager.pullWorkspaceList();
+  }, [syncManager]);
+  useSyncPolling({
+    scope: 'workspace_list',
+    intervalMs: SYNC_POLL_WORKSPACE_LIST_MS,
+    pull: pullWorkspaceList,
+  });
+  // ── 重新聚焦时刷新（仅检查桌面在线状态） ──
+  useFocusEffect(
+    useCallback(() => {
+      if (!firstFocus.current) {
+        // 重新聚焦时检查桌面状态
+        listDesktopSessions()
+          .then((res) => {
+            useDesktopStore.getState().setSessions(res.sessions as any);
+            // 如果当前已选中桌面且仍在线，保持连接（不切到第一个）
+            const currentId = syncManager.currentDesktopId;
+            if (currentId) {
+              const currentStillOnline = res.sessions?.find(
+                (s: any) => s.desktop_id === currentId && s.is_online,
+              );
+              if (currentStillOnline) {
+                if (!syncManager.isConnected) {
+                  syncManager.connect(currentId);
+                }
+                return;
+              }
+            }
+            // 没有当前桌面或当前桌面已离线 → 连接第一个在线桌面
+            const onlineDesktop = res.sessions?.find((s: any) => s.is_online);
+            if (onlineDesktop) {
+              // 有在线桌面且未连接 → 连接
+              if (!syncManager.isConnected) {
+                syncManager.connect(onlineDesktop.desktop_id);
+              }
+            } else if (currentId) {
+              // 无在线桌面但移动端仍连着 → 桌面已退出，断开并标记离线
+              syncManager.disconnect();
+            }
+          })
+          .catch(() => {});
+      } else {
+        firstFocus.current = false;
+      }
+      // P1-15：离开页面显式上报空页（桌面端按设备维度清除观看态，避免陈旧门控吞
+推送）
+      return () => {
+        syncManager.reportMobileContext('');
+      };
+    }, [syncManager]),
+  );
+  // ── 下拉刷新：重新连接 WS ──
+  async function onRefresh() {
+    setRefreshing(true);
+    await initSync();
+    setRefreshing(false);
+  }
+  // ── 合并 WS 快照工作区 + 服务端分页工作区 ──
+  // WS 数据优先（包含在线状态等实时信息），服务端数据补全（不在快照中的工作区）
+  const mergedProjects = useMemo(() => {
+    const merged = new Map<string, Project>();
+    // WS 数据优先
+    for (const p of projects) {
+      merged.set(p.workspace_path || p.id, p);
+    }
+    // 服务端数据补全
+    for (const p of serverProjects) {
+      const key = p.workspace_path || p.id;
+      if (!merged.has(key)) {
+        merged.set(key, p);
+      }
+    }
+    // 保险：确保列表渲染 key（item.id）唯一——跨数据源/异常数据下避免
+    // FlatList 出现重复 key（重复 key 会触发 React 开发期反复告警与潜在渲染异常）
+    const seenIds = new Set<string>();
+    const list: Project[] = [];
+    for (const item of merged.values()) {
+      const idKey = item.id ? String(item.id) : '';
+      if (idKey && seenIds.has(idKey)) continue;
+      if (idKey) seenIds.add(idKey);
+      list.push(item);
+    }
+    // 工作区排序：最近用户请求消息时间优先；无消息记录时按最近访问/更新时间兜底
+    return sortProjectsByActivity(list);
+  }, [projects, serverProjects]);
+  // ── 加载更多服务端工作区 ──
+  const handleLoadMore = useCallback(async () => {
+    if (serverLoadingMore || !serverHasMore) return;
+    setServerLoadingMore(true);
+    try {
+      const nextPage = serverPage + 1;
+      const resp = await listProjects({ page: nextPage });
+      setServerProjects(prev => {
+        const existingIds = new Set(prev.map(p => p.id));
+        const newProjects = resp.projects.filter(p => !existingIds.has(p.id));
+        return [...prev, ...newProjects];
+      });
+      setServerPage(resp.page);
+      setServerHasMore(resp.has_more);
+    } catch (_) {
+      // 静默失败
+    } finally {
+      setServerLoadingMore(false);
+    }
+  }, [serverLoadingMore, serverHasMore, serverPage]);
+  // ── 长按上下文菜单 ──
+  const dismissContextMenu = useCallback(() => {
+    setContextMenuProject(null);
+    setContextMenuPosition(null);
+  }, []);
+  const handleProjectLongPress = useCallback(
+    (project: Project, event: GestureResponderEvent) => {
+      const { pageX, pageY } = event.nativeEvent;
+      setContextMenuPosition({ x: pageX, y: pageY });
+      setContextMenuProject(project);
+    },
+    [],
+  );
+  // ── 关闭工作区：命令类（F-04）——离线即失败并回滚乐观状态，不排队 ──
+  const executeCloseWorkspace = useCallback((project: Project) => {
+    const wspath = project.workspace_path || project.id;
+    const prevOnline = (project as any).desktop_online;
+    // 乐观更新：立即标记工作区离线，避免 UI 等待 WS 回传
+    useProjectStore.getState().updateProject(wspath, { desktop_online: false });
+    const sent = runSyncCommand(() => syncManager.sendCloseWorkspace(wspat
+h));
+    if (!sent) {
+      // 命令未发出 → 回滚乐观态（可见提示已由 runSyncCommand 弹出，含显式重试
+）
+      useProjectStore.getState().updateProject(wspath, { desktop_online: prevOnline 
+});
+    }
+  }, [syncManager]);
+  const handleCloseWorkspace = useCallback(
+    (project: Project) => {
+      dismissContextMenu();
+      const hasActive = (project as any).has_active_sessions;
+      if (hasActive) {
+        Alert.alert(t('workspace.cannotClose'), t('workspace.cannotCloseActiveMsg'));
+        return;
+      }
+      Alert.alert(t('workspace.closeConfirmTitle'), t('workspace.closeConfirmMsg').rep
+lace('{0}', project.name), [
+        { text: t('common.cancel'), style: 'cancel' },
+        {
+          text: t('workspace.closeAction'),
+          style: 'destructive',
+          onPress: () => executeCloseWorkspace(project),
+        },
+      ]);
+    },
+    [dismissContextMenu, executeCloseWorkspace, t],
+  );
+  // ── 删除工作区：命令类（F-04）——离线即失败并回滚乐观移除，绝不重连后重放 
+──
+  const executeDeleteWorkspace = useCallback((project: Project) => {
+    const wspath = project.workspace_path || project.id;
+    const prevProjects = useProjectStore.getState().projects;
+    // 乐观更新：立即移除工作区，避免 UI 等待 WS 回传
+    useProjectStore.getState().setProjects(
+      prevProjects.filter((p) => (p.workspace_path || p.id) !== wspath),
+    );
+    const sent = runSyncCommand(() => syncManager.sendDeleteWorkspace(wspa
+th));
+    if (!sent) {
+      // 命令未发出 → 恢复被乐观移除的列表（可见提示已由 runSyncCommand 弹出）
+      useProjectStore.getState().setProjects(prevProjects);
+    }
+  }, [syncManager]);
+  const handleDeleteWorkspace = useCallback(
+    (project: Project) => {
+      dismissContextMenu();
+      Alert.alert(
+        t('workspace.deleteConfirmTitle'),
+        t('workspace.deleteConfirmMsg').replace('{0}', project.name),
+        [
+          { text: t('common.cancel'), style: 'cancel' },
+          {
+            text: t('common.delete'),
+            style: 'destructive',
+            onPress: () => executeDeleteWorkspace(project),
+          },
+        ],
+      );
+    },
+    [dismissContextMenu, executeDeleteWorkspace, t],
+  );
+  // ── 上下文菜单位置计算 ──
+  const contextMenuLayout = useMemo(() => {
+    if (!contextMenuPosition) return null;
+    const menuW = 200;
+    const menuH = 100;
+    let left = contextMenuPosition.x - menuW / 2;
+    // 边界修正
+    if (left < 16) left = 16;
+    // 使用屏幕宽度约估值 (实际应该用 Dimensions，这里用估算)
+    const screenW = 400;
+    if (left + menuW > screenW - 16) left = screenW - 16 - menuW;
+    let top = contextMenuPosition.y + 8;
+    if (top + menuH > 700) {
+      top = contextMenuPosition.y - menuH - 8;
+    }
+    return { top, left, width: menuW };
+  }, [contextMenuPosition]);
+  // ── 自绘头部（四个主页面统一组件；口径见 src/components/common/TabHeade
+r） ──
+  // 通知中心入口只保留在「设置 → 通知」页；工作区顶栏不再放铃铛（2026-11-10 按
+用户要求移除）
+  const workspaceHeader = <TabHeader title={t('tab.workspace')} />;
+  // ── 桌面选择器 Bar ──
+  const DesktopSwitcherBar = useMemo(() => {
+    const desktopName = currentDesktop?.desktop_name || currentDesktopId || '';
+    const isOnline = currentDesktop?.is_online ?? false;
+    return (
+      <Pressable
+        onPress={() => setDesktopSheetVisible(true)}
+        style={({ pressed }) => [
+          {
+            flexDirection: 'row',
+            alignItems: 'center',
+            paddingVertical: 10,
+            paddingHorizontal: 16,
+            backgroundColor: pressed
+              ? (C.bgMuted)
+              : 'transparent',
+            borderBottomWidth: StyleSheet.hairlineWidth,
+            borderBottomColor: C.borderHeader,
+          },
+        ]}
+      >
+        <Ionicons
+          name="desktop-outline"
+          size={16}
+          color={C.textLabel}
+          style={{ marginRight: 8 }}
+        />
+        <Text
+          style={{ fontSize: 14, fontWeight: '500', flex: 1 }}
+          numberOfLines={1}
+        >
+          {desktopName || t('workspace.noDesktopConnected')}
+        </Text>
+        <View style={{ width: 8, height: 8, borderRadius: 4, marginRight: 6, backgroun
+dColor: isOnline ? C.online : C.offline }} />
+        <Text style={{ fontSize: 11, marginRight: 4, opacity: 0.5 }}>
+          {isOnline ? t('workspace.desktopOnline') : t('workspace.desktopOffline')}
+        </Text>
+        <Ionicons
+          name="chevron-down"
+          size={14}
+          color={C.textFaint}
+        />
+      </Pressable>
+    );
+  }, [currentDesktop, currentDesktopId, t, C]);
+  // ── 桌面列表底部弹窗 ──
+  const DesktopListSheet = useMemo(() => {
+    return (
+      <Modal
+        visible={desktopSheetVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setDesktopSheetVisible(false)}
+      >
+        {/* 半透明遮罩 */}
+        <Pressable
+          style={[StyleSheet.absoluteFill, { backgroundColor: SI.overlay }]}
+          onPress={() => setDesktopSheetVisible(false)}
+        />
+        {/* 底部 Sheet */}
+        <View
+          style={{
+            position: 'absolute',
+            bottom: 0,
+            left: 0,
+            right: 0,
+            backgroundColor: C.bgCard,
+            borderTopLeftRadius: 16,
+            borderTopRightRadius: 16,
+            paddingTop: 8,
+            paddingBottom: 34, // safe area
+            maxHeight: '60%',
+          }}
+        >
+          {/* 头部 */}
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              paddingHorizontal: 16,
+              paddingVertical: 12,
+              backgroundColor: 'transparent',
+              borderBottomWidth: StyleSheet.hairlineWidth,
+              borderBottomColor: C.borderHeader,
+            }}
+          >
+            <Text style={{ fontSize: 17, fontWeight: '600' }}>
+              {t('workspace.selectDesktop')}
+            </Text>
+            <Pressable onPress={() => setDesktopSheetVisible(false)}>
+              <Ionicons
+                name="close"
+                size={22}
+                color={C.textMuted}
+              />
+            </Pressable>
+          </View>
+          {/* 列表 */}
+          <ScrollView bounces={false}>
+            {desktopSessions.length === 0 ? (
+              <View style={{ padding: 32, alignItems: 'center', backgroundColor: 'transp
+arent' }}>
+                <Text style={{ opacity: 0.5, fontSize: 14 }}>
+                  {t('workspace.noDesktopConnected')}
+                </Text>
+              </View>
+            ) : (
+              desktopSessions.map((session) => {
+                const isCurrent = session.desktop_id === currentDesktopId;
+                const isOnline = session.is_online;
+                return (
+                  <Pressable
+                    key={session.desktop_id}
+                    onPress={() => {
+                      if (!isOnline) {
+                        Alert.alert(
+                          t('workspace.desktopOffline'),
+                          t('workspace.desktopOfflineHint'),
+                        );
+                        return;
+                      }
+                      if (isCurrent) {
+                        setDesktopSheetVisible(false);
+                        return;
+                      }
+                      syncManager.switchDesktop(session.desktop_id);
+                      setDesktopSheetVisible(false);
+                    }}
+                    style={({ pressed }) => [
+                      {
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        paddingVertical: 14,
+                        paddingHorizontal: 16,
+                        backgroundColor: pressed
+                          ? (C.bgMuted)
+                          : 'transparent',
+                        opacity: isOnline ? 1 : 0.5,
+                      },
+                    ]}
+                  >
+                    <Ionicons
+                      name="desktop-outline"
+                      size={20}
+                      color={C.textMuted}
+                      style={{ marginRight: 12 }}
+                    />
+                    <View style={{ flex: 1, backgroundColor: 'transparent' }}>
+                      <Text style={{ fontSize: 15, fontWeight: '500' }}>
+                        {session.desktop_name || session.desktop_id}
+                      </Text>
+                      <Text style={{ fontSize: 12, opacity: 0.5, marginTop: 2 }}>
+                        {isOnline ? t('workspace.desktopOnline') : t('workspace.desktopOffli
+ne')}
+                      </Text>
+                    </View>
+                    {isCurrent && (
+                      <Text style={{ fontSize: 13, color: C.action, fontWeight: '500' }}>
+                        {t('workspace.currentDesktop')}
+                      </Text>
+                    )}
+                    <View
+                      style={{
+                        width: 8,
+                        height: 8,
+                        borderRadius: 4,
+                        marginLeft: 10,
+                        backgroundColor: isOnline ? C.online : C.offline,
+                      }}
+                    />
+                  </Pressable>
+                );
+              })
+            )}
+          </ScrollView>
+        </View>
+      </Modal>
+    );
+  }, [desktopSheetVisible, desktopSessions, currentDesktopId, t, syncManager, C]);
+  // ── 加载中状态（必须在所有 hooks 之后判断） ──
+  if (loading) {
+    return (
+      <View style={styles.container}>
+        {workspaceHeader}
+        <View style={styles.centered}>
+          <ActivityIndicator />
+        </View>
+      </View>
+    );
+  }
+  const items = mergedProjects;
+  return (
+    <View style={styles.container}>
+      {workspaceHeader}
+      {/* 桌面选择器 */}
+      {DesktopSwitcherBar}
+      {/* 离线提示 */}
+      {!desktopOnline && !loading ? (
+        <View style={styles.banner}>
+          <Text style={styles.bannerText}>
+            {items.length > 0
+              ? t('workspace.desktopOfflineCache')
+              : t('workspace.desktopOfflineWaiting')}
+          </Text>
+        </View>
+      ) : null}
+      {error ? (
+        <View style={styles.banner}>
+          <Text style={styles.bannerText}>{error}</Text>
+        </View>
+      ) : null}
+      <FlatList
+        data={items}
+        keyExtractor={(item, index) => {
+          const id = item && item.id != null ? String(item.id) : '';
+          return id.length > 0 ? id : `ws-row-${index}`;
+        }}
+        onEndReached={() => { handleLoadMore(); }}
+        onEndReachedThreshold={0.5}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()}
+ />
+        }
+        ListEmptyComponent={
+          <Text style={styles.empty}>
+            {getApiBaseUrl()
+              ? t('workspace.noWorkspaces')
+              : (__DEV__ ? t('workspace.noWorkspacesDev') : t('workspace.noWorkspace
+sOffline'))}
+          </Text>
+        }
+        ListFooterComponent={(() => {
+          if (serverLoadingMore) {
+            return (
+              <View style={styles.footerLoading}>
+                <ActivityIndicator size="small" />
+                <Text style={styles.footerLoadingText}>{t('common.loading')}</Text>
+              </View>
+            );
+          }
+          if (serverHasMore) {
+            return (
+              <View style={styles.footerContainer}>
+                <Pressable
+                  onPress={() => handleLoadMore()}
+                  style={({ pressed }) => [
+                    styles.footerButton,
+                    pressed && { opacity: 0.6 },
+                  ]}
+                >
+                  <Text style={styles.footerButtonText}>{t('workspace.loadMoreWorkspa
+ces')}</Text>
+                </Pressable>
+              </View>
+            );
+          }
+          if (serverProjects.length > 0 && !serverHasMore) {
+            return (
+              <View style={styles.footerContainer}>
+                <Text style={styles.footerEndText}>{t('common.allLoaded')}</Text>
+              </View>
+            );
+          }
+          return null;
+        })()}
+        renderItem={({ item }) => {
+          const hasActive = !!(item as any).has_active_sessions;
+          const hasPending = !!(item as any).has_pending_question;
+          return (
+            <Pressable
+              style={[
+                styles.row,
+                   { borderBottomColor: C.actionBorder },
+              ]}
+              onPress={() => router.push(`/workspace/${encodeURIComponent(item.id
+)}`)}
+              onLongPress={(e) => handleProjectLongPress(item, e)}
+              delayLongPress={500}
+            >
+              <View style={styles.rowMain}>
+                <View style={styles.titleRow}>
+                  <OnlineDot online={item.desktop_online} preparing={item.desktop_pr
+eparing} />
+                  <Text style={styles.title}>{item.name}</Text>
+                  {item.desktop_preparing ? (
+                    <View style={[styles.statusBadge, { backgroundColor: `${C.preparing}2
+0` }]}>
+                      <RotateIndicator size={12} style={{ marginRight: 4 }} />
+                      <Text style={[styles.statusText, { color: C.preparing }]}>{t('workspace.
+desktopPreparing')}</Text>
+                    </View>
+                  ) : null}
+                  {!item.desktop_preparing && hasPending ? (
+                    <View style={[styles.statusBadge, { backgroundColor: STATUS_COLOR
+['waiting'] + '20' }]}>
+                      <StatusIcon status="waiting" size={12} style={{ marginRight: 4 }} />
+                      <Text style={[styles.statusText, { color: STATUS_COLOR['waiting'] }]}>
+                        {STATUS_LABEL['waiting']}
+                      </Text>
+                    </View>
+                  ) : null}
+                  {!item.desktop_preparing && !hasPending && hasActive ? (
+                    <View style={[styles.statusBadge, { backgroundColor: STATUS_COLOR
+['running'] + '20' }]}>
+                      <StatusIcon status="running" size={12} style={{ marginRight: 4 }} />
+                      <Text style={[styles.statusText, { color: STATUS_COLOR['running'] }]}
+>
+                        {STATUS_LABEL['running']}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+                <Text style={styles.workspacePath} numberOfLines={1}>
+                  {item.workspace_path || ''}
+                  {item.desktop_name ? `  ·  ${item.desktop_name}` : ''}
+                </Text>
+                <Text style={styles.meta}>
+                  {(item.total_conversation_count ?? 0) > 0
+                    ? t('workspace.conversationCount').replace('{0}', String(item.total_conv
+ersation_count!))
+                    : t('workspace.noConversations')}
+                </Text>
+              </View>
+            </Pressable>
+          );
+        }}
+      />
+      {/* ── 长按上下文菜单 ── */}
+      <Modal
+        visible={contextMenuProject !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={dismissContextMenu}
+      >
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: 'transparent' }]} poi
+nterEvents="box-none">
+          {/* 全屏透明热区 — 点击外部关闭 */}
+          <Pressable
+            style={[StyleSheet.absoluteFill, { backgroundColor: 'transparent' }]}
+            onPress={dismissContextMenu}
+          />
+          {/* 浮动菜单 */}
+          {contextMenuLayout && contextMenuProject && (
+            <View
+              style={{
+                position: 'absolute',
+                top: contextMenuLayout.top,
+                left: contextMenuLayout.left,
+                width: contextMenuLayout.width,
+                backgroundColor: 'transparent',
+              }}
+            >
+              <View
+                style={[
+                  styles.contextMenuBody,
+                  {
+                    backgroundColor: C.bgCard,
+                    borderColor: C.borderStrong,
+                    shadowColor: SI.shadow,
+                    shadowOffset: { width: 0, height: 2 },
+                    shadowOpacity: 0.15,
+                    shadowRadius: 8,
+                    elevation: 4,
+                  },
+                ]}
+              >
+                <ScrollView bounces={false} showsVerticalScrollIndicator={false}>
+                  {/* 关闭活跃工作区 */}
+                  <Pressable
+                    onPress={() => handleCloseWorkspace(contextMenuProject)}
+                    style={({ pressed }) => [
+                      styles.contextMenuItem,
+                      pressed && {
+                        backgroundColor: C.bgHover,
+                      },
+                    ]}
+                  >
+                    <Ionicons
+                      name="close-circle-outline"
+                      size={18}
+                      color={C.textLabel}
+                    />
+                    <Text style={[styles.contextMenuItemText, { color: C.textInk }]}>
+                      {t('workspace.closeActiveWorkspace')}
+                    </Text>
+                  </Pressable>
+                  {/* 删除工作区暂时隐藏 */}
+                  {/* <View style={[styles.contextMenuSeparator, { backgroundColor: C.s
+eparatorHairline }]} /> */}
+                  {/* 删除工作区 */}
+                  {/* <Pressable
+                    onPress={() => handleDeleteWorkspace(contextMenuProject)}
+                    style={({ pressed }) => [
+                      styles.contextMenuItem,
+                      pressed && {
+                        backgroundColor: C.bgHover,
+                      },
+                    ]}
+                  >
+                    <Ionicons
+                      name="trash-outline"
+                      size={18}
+                      color={C.dangerAction}
+                    />
+                    <Text style={[styles.contextMenuItemText, { color: C.dangerAction }]}
+>
+                      {t('workspace.deleteWorkspace')}
+                    </Text>
+                  </Pressable> */}
+                </ScrollView>
+              </View>
+            </View>
+          )}
+        </View>
+      </Modal>
+      {DesktopListSheet}
+    </View>
+  );
+}
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  centered: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  banner: {
+    padding: 12,
+    backgroundColor: SI.warningBannerBg,
+  },
+  bannerText: { fontSize: 13 },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+  },
+  rowMain: { flex: 1 },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 2,
+  },
+  dotOnline: {
+    color: SI.online,
+    fontSize: 10,
+    marginRight: 6,
+    lineHeight: 14,
+  },
+  dotOffline: {
+    color: SI.offline,
+    fontSize: 10,
+    marginRight: 6,
+    lineHeight: 14,
+  },
+  dotPreparing: {
+    color: SI.preparing,
+    fontSize: 10,
+    marginRight: 6,
+    lineHeight: 14,
+  },
+  title: { fontSize: 17, fontWeight: '600' },
+  workspacePath: { fontSize: 12, opacity: 0.55, marginTop: 2 },
+  sub: { fontSize: 13, opacity: 0.65, marginTop: 4 },
+  meta: { fontSize: 12, opacity: 0.5, marginTop: 4 },
+  empty: { textAlign: 'center', marginTop: 48, paddingHorizontal: 24, opacity: 0.6 },
+  statusBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginLeft: 8,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 10,
+  },
+  statusText: {
+    fontSize: 11,
+    fontWeight: '500',
+  },
+  lastMsg: {
+    fontSize: 13,
+    opacity: 0.55,
+    marginTop: 4,
+  },
+  footerLoading: { paddingVertical: 20, alignItems: 'center', flexDirection: 'row', justi
+fyContent: 'center', gap: 8 },
+  footerLoadingText: { fontSize: 13, opacity: 0.5 },
+  footerContainer: { paddingVertical: 20, alignItems: 'center', justifyContent: 'center'
+ },
+  footerButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 10,
+    paddingHorizontal: 20,
+    borderRadius: 8,
+    backgroundColor: SI.actionTint,
+  },
+  footerButtonText: { fontSize: 14, color: SI.actionSolid, fontWeight: '500' },
+  footerEndText: { fontSize: 13, opacity: 0.35 },
+  // ── 长按上下文菜单样式 ──
+  contextMenuBody: {
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
+  },
+  contextMenuItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    gap: 10,
+    minHeight: 44,
+  },
+  contextMenuItemText: {
+    fontSize: 15,
+    fontWeight: '500',
+  },
+  contextMenuSeparator: {
+    height: StyleSheet.hairlineWidth,
+  },
+});
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } fro
+m 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  FlatList,
+  Pressable,
+  RefreshControl,
+  StyleSheet,
+} from 'react-native';
+import { useColorScheme } from '@/components/useColorScheme';
+import { useHeaderTopInset } from '@/src/hooks/useHeaderTopInset';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useLocalSearchParams, router } from 'expo-router';
+import { useFocusEffect } from 'expo-router/react-navigation';
+import { Text, View } from '@/components/Themed';
+import { useProjectStore } from '@/src/stores/projectStore';
+import { useChatStore } from '@/src/stores/chatStore';
+import { DesktopSyncManager } from '@/src/services/DesktopSyncManager';
+import {
+  findDesktopIdForWorkspace,
+  loadWorkspaceConversations,
+  type CachedWorkspaceConversations,
+} from '@/src/services/workspaceConversationsCache';
+import type { Project, ConversationSummary } from '@/src/types/project';
+import StatusIcon from '@/src/components/workspace/StatusIcon';
+import { appPalette, schemeInvariantColors as SI } from '@/constants/SettingsThe
+me';
+import { getModelLabel } from '@/src/utils/modelLabelUtils';
+import { sortConversationsForDisplay } from '@/src/utils/conversationSort';
+import { resolveNextSessionOffset } from '@/src/utils/workspacePersistenceGuards
+';
+import { useT } from '@/src/i18n';
+import { useSyncPolling } from '@/src/hooks/useSyncPolling';
+import { SYNC_POLL_WORKSPACE_DETAIL_MS } from '@/src/constants/sync';
+// ─── Constants ───────────────────────────────────────────
+────────────
+/** 与桌面端 SNAPSHOT_PAGE_SIZE 保持一致 */
+const SNAPSHOT_PAGE_SIZE = 20;
+/** 置顶分组折叠偏好（全局 UI 偏好；与桌面端窗口级键各自独立，跨启动保留） */
+const PINNED_GROUP_COLLAPSED_KEY = 'workspace.pinnedGroupCollapsed';
+/**
+ * U-24：会话列表虚拟化参数（集中定义，改回默认即回滚）。
+ * 默认值：initialNumToRender 10 / windowSize 21 / maxToRenderPerBatch 10 /
+ * removeClippedSubviews false；调小 windowSize 可显著降低长列表挂载行数。
+ */
+const LIST_VIRTUALIZATION = {
+  initialNumToRender: 10,
+  windowSize: 7,
+  maxToRenderPerBatch: 10,
+  removeClippedSubviews: true,
+} as const;
+// ─── Types ──────────────────────────────────────────────
+────────────
+/** 合并后的会话展示数据 */
+type DisplayConversation = {
+  id: string;
+  title: string;
+  status: 'idle' | 'running' | 'error' | 'terminated' | 'completed';
+  /** 是否正在等待用户回答（问卷/调试反馈）；不改变 status 语义 */
+  pending_question?: boolean;
+  model_name: string | null;
+  agent_mode?: string;
+  message_count?: number;
+  /** 是否置顶（桌面端 Rail 置顶）：置顶会话排在列表最前并显示图钉 */
+  pinned?: boolean;
+  last_message: { content: string; role: string; created_at: string } | null;
+  last_modified: string;
+  is_desktop_active?: boolean;
+};
+// ─── Utility ──────────────────────────────────────────────
+──────────
+/**
+ * 将 ISO 时间字符串或时间戳转换为相对时间（与桌面端 formatShortElapsedSince 保
+持一致）
+ */
+function formatRelativeTime(dateLike: string | number | null | undefined): string {
+  if (!dateLike) return '';
+  const date = typeof dateLike === 'number' ? new Date(dateLike) : new Date(date
+Like);
+  if (isNaN(date.getTime())) return '';
+  const diffSec = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
+  if (diffSec < 60) return `${diffSec}s`;
+  const minutes = Math.floor(diffSec / 60);
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days}d`;
+  const months = Math.floor(days / 30);
+  if (months < 12) return `${months}M`;
+  const years = Math.floor(days / 365);
+  return `${years}Y`;
+}
+// ─── Sub-components ──────────────────────────────────────
+───────────
+function OnlineDot({ online, preparing }: { online?: boolean; preparing?: boolean }) 
+{
+  if (preparing) {
+    return <Text style={styles.dotPreparing}>●</Text>;
+  }
+  return (
+    <Text style={online ? styles.dotOnline : styles.dotOffline}>●</Text>
+  );
+}
+/**
+ * 判断标题是否为默认的"New Session"占位标题，若是则返回本地化文本。
+ * 桌面端新建空会话时默认标题为 'New session'（或 'New Session'），
+ * 此处将其替换为本地化版本，使标题随语言切换。
+ */
+function getDisplayTitle(title: string | undefined | null, t: (key: string) => string): stri
+ng {
+  if (!title || title === 'New Session' || title === 'New session') {
+    return t('title.newSession');
+  }
+  return title;
+}
+// ─── 会话行（U-24：React.memo 行组件）─────────────────────────
+────────
+type PaletteC = (typeof appPalette)['light'] | (typeof appPalette)['dark'];
+interface SessionRowProps {
+  item: DisplayConversation;
+  index: number;
+  isLastPinnedItem: boolean;
+  pinnedGroupFolded: boolean;
+  desktopId: string;
+  workspacePath: string;
+  C: PaletteC;
+  isDark: boolean;
+  t: ReturnType<typeof useT>;
+  onTogglePinnedGroup: () => void;
+}
+/**
+ * 单条会话行（U-24）。
+ *
+ * 从 `renderItem` 内联 JSX 抽出并 `React.memo`：会话摘要更新时只有被改动的
+ * 那一条 conversation 对象换了引用，其余行 props 不变 → 跳过重渲染。
+ * 渲染结构与样式与抽取前逐字一致（不改 UI/交互）。
+ */
+const SessionRow = memo(function SessionRow({
+  item,
+  index,
+  isLastPinnedItem,
+  pinnedGroupFolded,
+  desktopId,
+  workspacePath,
+  C,
+  isDark,
+  t,
+  onTogglePinnedGroup,
+}: SessionRowProps) {
+  const msgPreview = item.last_message?.content ?? '';
+  const truncated =
+    msgPreview.length > 80
+      ? msgPreview.slice(0, 80) + '…'
+      : msgPreview;
+  return (
+    <Fragment key={item.id}>
+      <Pressable
+        style={[
+          styles.row,
+          { borderBottomColor: C.actionBorder },
+        ]}
+        onPress={() => {
+          // 使用 message_count 判断会话是否为空（最可靠）。
+          // 兜底1：若 message_count 缺失，用 last_message 启发式判断。
+          // 兜底2：若 last_message 也为空，用 title 是否为自定义标题判断
+          //        （自定义标题说明发生过对话，应进入"加载中"而非"空对话"）。
+          const isEmpty = item.message_count !== undefined
+            ? item.message_count === 0
+            : (!item.last_message || !item.last_message.content)
+              ? !(item.title && item.title !== `Session ${item.id}`)
+              : false;
+          if (isEmpty) {
+            useChatStore.getState().initConversation(item.id, {
+              title: item.title,
+              model_name: item.model_name || '',
+              agent_mode: item.agent_mode || 'agent',
+              thinking_mode: (item as any).thinking_mode ?? null,
+              status: item.status,
+            });
+          }
+          router.push({
+            pathname: `/workspace/chat/${item.id}`,
+            params: {
+              ...(desktopId ? { desktop_id: desktopId } : {}),
+              workspace_path: workspacePath,
+            },
+          } as any);
+        }}
+      >
+        <View style={styles.rowMain}>
+          <View style={styles.titleRow}>
+            {item.pending_question === true ? (
+              <StatusIcon status="waiting" size={12} style={{ marginRight: 6 }} />
+            ) : (
+              <StatusIcon status={item.status} size={12} modeId={item.agent_mode} is
+Dark={isDark} style={{ marginRight: 6 }} />
+            )}
+            {item.pinned ? (
+              <MaterialIcons
+                name="push-pin"
+                size={14}
+                color={C.action}
+                style={styles.pinIcon}
+              />
+            ) : null}
+            <Text style={styles.convTitle} numberOfLines={1}>
+              {getDisplayTitle(item.title, t)}
+            </Text>
+          </View>
+          {msgPreview ? (
+            <Text style={styles.lastMsg} numberOfLines={1}>
+              {truncated}
+            </Text>
+          ) : (
+            <Text
+              style={styles.lastMsgPlaceholder}
+              lightColor={appPalette.light.textDisabledBoth}
+              darkColor={appPalette.dark.textDisabledBoth}
+            >
+              {t('common.noMessages')}
+            </Text>
+          )}
+          {item.model_name ? (
+            <Text style={styles.modelName}>{getModelLabel(item.model_name)}</Te
+xt>
+          ) : null}
+        </View>
+        <Text
+          style={[styles.timeText, { color: C.textHintSolid }]}
+          numberOfLines={1}
+        >
+          {formatRelativeTime(item.last_modified)}
+        </Text>
+        <Ionicons
+          name="chevron-forward"
+          size={18}
+          color={SI.iconPlaceholder}
+          style={styles.chevron}
+        />
+      </Pressable>
+      {isLastPinnedItem && !pinnedGroupFolded ? (
+        <Pressable
+          onPress={onTogglePinnedGroup}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: true }}
+          accessibilityLabel={t('workspace.collapsePinnedSessions')}
+          hitSlop={8}
+          style={({ pressed }) => [
+            styles.pinnedFoldHandle,
+            pressed && {
+              backgroundColor: C.bgRowSubtle,
+            },
+          ]}
+        >
+          <Ionicons
+            name="chevron-up"
+            size={14}
+            color={C.textGhost}
+          />
+        </Pressable>
+      ) : null}
+    </Fragment>
+  );
+});
+// ─── Main Component ──────────────────────────────────────
+───────────
+export default function WorkspaceScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const workspacePath = Array.isArray(id) ? id[0] : decodeURIComponent(id || '');
+  const colorScheme = useColorScheme();
+  const isDark = colorScheme === 'dark';
+  const C = appPalette[isDark ? 'dark' : 'light'];
+  const t = useT();
+  const headerTopInset = useHeaderTopInset();
+  // ── 从 projectStore 获取工作区数据（由 WS 推送） ──
+  const projects = useProjectStore((s) => s.projects);
+  const workspace: Project | undefined = projects.find(
+    (p) => p.workspace_path === workspacePath || p.id === workspacePath,
+  );
+  const syncManager = DesktopSyncManager.getInstance();
+  // ── 本地状态 ──
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  // 分页状态
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
+  // 分页偏移量（用于追踪当前已加载数量，按每次 20 条递增）
+  // 注意：从 0 开始，因为不再从 workspace_snapshot 获取首屏数据
+  const loadedCountRef = useRef(0);
+  // workspace_status prepared 标记（用于延长 loading 超时）
+  const preparingRef = useRef(false);
+  // 置顶分组折叠：state 驱动渲染，ref 供 toggle 读取最新值（避免把副作用放进 setSt
+ate updater）
+  const [pinnedGroupCollapsed, setPinnedGroupCollapsed] = useState(false);
+  const pinnedGroupCollapsedRef = useRef(false);
+  // 用户在偏好读取完成前已手动切换 → 忽略迟到的持久化值，避免状态被回滚
+  const pinnedGroupCollapsedTouchedRef = useRef(false);
+  // 折叠偏好启动读取一次（缺失 / 读取失败按展开处理，不阻塞列表）
+  useEffect(() => {
+    let cancelled = false;
+    AsyncStorage.getItem(PINNED_GROUP_COLLAPSED_KEY)
+      .then((value) => {
+        if (cancelled || pinnedGroupCollapsedTouchedRef.current || value !== '1') retu
+rn;
+        pinnedGroupCollapsedRef.current = true;
+        setPinnedGroupCollapsed(true);
+      })
+      .catch(() => { /* 读取失败保持展开 */ });
+    return () => { cancelled = true; };
+  }, []);
+  const togglePinnedGroupCollapsed = useCallback(() => {
+    pinnedGroupCollapsedTouchedRef.current = true;
+    const next = !pinnedGroupCollapsedRef.current;
+    pinnedGroupCollapsedRef.current = next;
+    setPinnedGroupCollapsed(next);
+    AsyncStorage.setItem(PINNED_GROUP_COLLAPSED_KEY, next ? '1' : '0').catch(() 
+=> {
+      /* 写失败仅丢失本次偏好，不影响列表 */
+    });
+  }, []);
+  // ── P0：会话列表首屏水合（本地缓存先上屏，网络数据随后校正） ──
+  // 口径：
+  // - 挂载后尽早读取（早于/并行于 useSyncPolling 的立即 pull），命中即 setLoading
+(false)，
+  //   不再等 15s（在线）/ 30s（preparing）的超时兜底；
+  // - 只在 store 中该工作区 conversations 为空时注入，绝不覆盖已到达的实时数据；
+  // - P1-1：workspace/desktopId 未知时先用缓存索引反查 desktopId；store 无该工
+作区时
+  //   用缓存元数据构造最小 Project 注入（离线冷启动/深链可渲染）。
+  const hydratedRef = useRef(false);
+  const stagedCacheRef = useRef<CachedWorkspaceConversations | null>(null);
+  /** 已发起过的读取标识（desktopId + workspacePath）；避免 workspace 字段补齐
+时重复读盘 */
+  const hydrationLoadKeyRef = useRef<string | null>(null);
+  /** P1-1：索引反查到的 desktopId（store 与连接都缺省时） */
+  const resolvedDesktopIdRef = useRef<string | null>(null);
+  /** P1-1：空态「重试」计数（驱动水合 effect 重跑） */
+  const [hydrateAttempt, setHydrateAttempt] = useState(0);
+  /** P1-1：store 无该工作区时，用缓存元数据构造最小 Project（name 取路径末段） *
+/
+  const ensureWorkspaceFromCache = useCallback((cached: CachedWorkspaceCo
+nversations) => {
+    if (!workspacePath || cached.workspacePath !== workspacePath) return;
+    const state = useProjectStore.getState();
+    const existing = state.projects.find(
+      (p) => p.workspace_path === workspacePath || p.id === workspacePath,
+    );
+    if (existing) {
+      // 服务端项目可能没有 desktop_id：补上缓存归属，便于后续水合/打开会话
+      if (!existing.desktop_id) {
+        state.updateProject(existing.id, { desktop_id: cached.desktopId });
+      }
+      return;
+    }
+    const name = workspacePath.split('/').filter(Boolean).pop() || workspacePath;
+    const minimal: Project = {
+      id: workspacePath,
+      name,
+      workspace_path: workspacePath,
+      conversation_id: null,
+      description: '',
+      file_count: 0,
+      is_active: false,
+      desktop_online: false,
+      desktop_id: cached.desktopId,
+      desktop_name: '',
+      conversations: cached.conversations,
+      conversation_summary: null,
+      total_conversation_count: cached.totalCount,
+      has_more_conversations: cached.hasMore,
+      project_key: cached.projectKey ?? undefined,
+      server: 'local',
+      last_accessed: null,
+      created_at: '',
+      last_modified: '',
+    };
+    state.setProjects([...state.projects, minimal]);
+  }, [workspacePath]);
+  const applyCachedConversations = useCallback((cached: CachedWorkspaceConv
+ersations) => {
+    if (hydratedRef.current) return;
+    if (!workspacePath || cached.workspacePath !== workspacePath) return;
+    // 先保证 store 有该工作区（离线冷启动/深链时 projectStore 可能为空）
+    ensureWorkspaceFromCache(cached);
+    const projects = useProjectStore.getState().projects;
+    const target = projects.find(
+      (p) => p.workspace_path === workspacePath || p.id === workspacePath,
+    );
+    if (!target) return; // 理论上 ensure 后必存在；保留防御
+    // 桌面归属校验：缓存来自 A 桌面、当前工作区属于 B 桌面时不注入
+    if (target.desktop_id && target.desktop_id !== cached.desktopId) return;
+    if ((target.conversations?.length ?? 0) > 0) {
+      // 已有实时会话（WS 先到 / 热启动 / 最小 Project 已带缓存）：水合让位
+      hydratedRef.current = true;
+      setLoading(false);
+      return;
+    }
+    useProjectStore.getState().appendConversations(workspacePath, cached.conver
+sations);
+    hydratedRef.current = true;
+    // 命中缓存立即结束 loading（不等超时兜底）
+    setLoading(false);
+  }, [workspacePath, ensureWorkspaceFromCache]);
+  // ① 挂载后尽早读取缓存（不 await 阻塞渲染）
+  useEffect(() => {
+    if (hydratedRef.current || !workspacePath) return;
+    const current = useProjectStore.getState().projects.find(
+      (p) => p.workspace_path === workspacePath || p.id === workspacePath,
+    );
+    // 已有实时会话：不需要读缓存
+    if ((current?.conversations?.length ?? 0) > 0) {
+      hydratedRef.current = true;
+      setLoading(false);
+      return;
+    }
+    const knownDesktopId = current?.desktop_id
+      || syncManager.currentDesktopId
+      || resolvedDesktopIdRef.current;
+    const loadKey = `${knownDesktopId ?? 'lookup'}\u0000${workspacePath}\u0000
+${hydrateAttempt}`;
+    if (hydrationLoadKeyRef.current === loadKey) return;
+    hydrationLoadKeyRef.current = loadKey;
+    let cancelled = false;
+    void (async () => {
+      let desktopId = knownDesktopId;
+      // P1-1：无 workspace / 无连接 → 用缓存索引按 workspacePath 反查 desktopId
+      if (!desktopId) {
+        desktopId = await findDesktopIdForWorkspace(workspacePath);
+        if (cancelled || !desktopId) return;
+        resolvedDesktopIdRef.current = desktopId;
+      }
+      const cached = await loadWorkspaceConversations(desktopId, workspacePath)
+;
+      if (cancelled || !cached) return;
+      stagedCacheRef.current = cached;
+      applyCachedConversations(cached);
+    })();
+    return () => {
+      cancelled = true;
+      // 本次读取被取消（依赖变化）：释放幂等标记，允许下一次 effect 重新发起同一目
+标
+      if (hydrationLoadKeyRef.current === loadKey) hydrationLoadKeyRef.current = 
+null;
+    };
+  }, [
+    workspacePath,
+    workspace?.desktop_id,
+    workspace?.conversations?.length,
+    hydrateAttempt,
+    applyCachedConversations,
+    syncManager,
+  ]);
+  // ② workspace 出现后补注入（深链/通知直进：挂载时 store 里还没有该工作区）
+  useEffect(() => {
+    if (hydratedRef.current || !workspace) return;
+    const staged = stagedCacheRef.current;
+    if (!staged) return;
+    applyCachedConversations(staged);
+  }, [workspace, applyCachedConversations]);
+  // ── 从 store 派生排序后的会话列表（统一数据源，单例管理） ──
+  const conversations: DisplayConversation[] = useMemo(() => {
+    if (!workspace) return [];
+    const wsConvs = workspace.conversations;
+    const convSummary = workspace.conversation_summary;
+    const merged: Record<string, DisplayConversation> = {};
+    if (convSummary) {
+      merged[convSummary.id] = {
+        id: convSummary.id,
+        title: convSummary.title,
+        status: convSummary.status,
+        pending_question: convSummary.pending_question,
+        model_name: convSummary.model_name,
+        agent_mode: (convSummary as any).agent_mode,
+        message_count: (convSummary as any).message_count,
+        pinned: !!convSummary.pinned,
+        last_message: convSummary.last_message,
+        last_modified: convSummary.last_modified,
+        is_desktop_active: true,
+      };
+    }
+    if (wsConvs) {
+      for (const cs of wsConvs) {
+        if (!merged[cs.id]) {
+          merged[cs.id] = {
+            id: cs.id,
+            title: cs.title,
+            status: cs.status,
+            pending_question: cs.pending_question,
+            model_name: cs.model_name,
+            agent_mode: (cs as any).agent_mode,
+            message_count: (cs as any).message_count,
+            pinned: !!cs.pinned,
+            last_message: cs.last_message,
+            last_modified: cs.last_modified,
+            is_desktop_active: true,
+          };
+        }
+      }
+    }
+    // 置顶会话优先，其余按 last_modified 倒序（与桌面端 Rail 同口径）
+    const sorted = sortConversationsForDisplay(Object.values(merged));
+    if (sorted.length > 0) {
+      setLoading(false);
+    }
+    return sorted;
+  }, [workspace]);
+  // 置顶会话：排序后恒在最前；分组头数量与折叠判定共用同一集合
+  const pinnedConversations = useMemo(
+    () => conversations.filter((c) => c.pinned),
+    [conversations],
+  );
+  const pinnedCount = pinnedConversations.length;
+  // 折叠仅在有置顶项时生效；折叠后隐藏全部置顶行（移动端列表无「当前选中项」概
+念）
+  const pinnedGroupFolded = pinnedGroupCollapsed && pinnedCount > 0;
+  const visibleConversations = useMemo(
+    () => (pinnedGroupFolded ? conversations.filter((c) => !c.pinned) : conversation
+s),
+    [conversations, pinnedGroupFolded],
+  );
+  // 折叠隐藏的置顶会话若在等待回答，分组头保留琥珀色圆点提示
+  const hasHiddenPinnedWaitingAnswer = pinnedGroupFolded
+    && pinnedConversations.some((c) => c.pending_question === true);
+  // U-24：renderItem 稳定化（配合 SessionRow 的 memo，未变化的行跳过重渲染）
+  const renderItem = useCallback(
+    ({ item, index }: { item: DisplayConversation; index: number }) => (
+      <SessionRow
+        item={item}
+        index={index}
+        isLastPinnedItem={item.pinned === true && pinnedCount > 0 && index ==
+= pinnedCount - 1}
+        pinnedGroupFolded={pinnedGroupFolded}
+        desktopId={workspace?.desktop_id || ''}
+        workspacePath={workspacePath}
+        C={C}
+        isDark={isDark}
+        t={t}
+        onTogglePinnedGroup={togglePinnedGroupCollapsed}
+      />
+    ),
+    [
+      pinnedCount,
+      pinnedGroupFolded,
+      workspace?.desktop_id,
+      workspacePath,
+      C,
+      isDark,
+      t,
+      togglePinnedGroupCollapsed,
+    ],
+  );
+  // ── 从 workspace 派生分页状态 ──
+  const hasMoreConversations = workspace?.has_more_conversations ?? false;
+  // 会话总数 ≤20 时：即使 has_more 为 true 也不显示加载更多（首屏已全量）
+  const canLoadMore = hasMoreConversations && (workspace?.conversations?.len
+gth ?? 0) >= SNAPSHOT_PAGE_SIZE;
+  // ── 加载更多会话 ──
+  /** 最近一次「加载更多」请求的 offset（用于 batch 只回重复项时也能结束 loadingM
+  exec: 'terminal-outline',
+  delegate: 'git-network-outline',
+  browser: 'globe-outline',
+  other: 'build-outline',
+});
+/** 归一化工具名（非字符串/空白 → ''） */
+function normalizeToolName(name: unknown): string {
+  if (typeof name !== 'string') return '';
+  return name.trim();
+}
+/**
+ * 工具名 → Ionicons 图标名（五层解析，永不抛错、永不返回空）。
+ *
+ * 非法输入（null/undefined/数字/空串/纯空白）与完全未知工具均返回
+ * TOOL_ICON_FALLBACK（build-outline）。
+ */
+export function getToolIconName(name: unknown): ToolIconName {
+  const toolName = normalizeToolName(name);
+  if (!toolName) return TOOL_ICON_FALLBACK;
+  // 1. 精确表
+  if (Object.prototype.hasOwnProperty.call(TOOL_ICON_EXACT, toolName)) {
+    return TOOL_ICON_EXACT[toolName];
+  }
+  // 2. 家族规则（顺序敏感）
+  for (const [pattern, icon] of TOOL_ICON_FAMILY) {
+    if (pattern.test(toolName)) return icon;
+  }
+  // 3. 动作种类（未命中返回 'other'，避免覆盖后续类别层）
+  const actionKind = getToolActionKind(toolName);
+  if (actionKind !== 'other') return TOOL_ACTION_KIND_ICONS[actionKind];
+  // 4. 类别（未登记 → 'other' → build-outline）
+  return TOOL_CATEGORY_ICONS[getToolCategory(toolName)];
+}
+/**
+ * turnUtils — 移动端轮次拆分工具函数
+ *
+ * 将扁平化消息列表（FlatMsgItem[]）按 user 消息边界拆分为轮次数组（TurnData[]）
+。
+ * 每个轮次以一条 user 消息开头，后续的 assistant / tool_result / tools 消息属于同一
+轮次。
+ *
+ * 配合 ChatScreen 的单轮次视图改造使用。
+ */
+import type {
+  MobileUserMessage,
+  MobileAssistantMessage,
+  MobileToolResultMessage,
+} from '@/src/types/mobileMessage';
+import type { DisplayGroup } from '@/src/utils/explorationUtils';
+// ─── Types ──────────────────────────────────────────
+/** 扁平化消息项（与 ChatScreen 中的定义一致） */
+export type FlatMsgItem =
+  | { kind: 'user'; message: MobileUserMessage }
+  | { kind: 'assistant'; message: MobileAssistantMessage }
+  | { kind: 'tool_result'; message: MobileToolResultMessage }
+  /**
+   * 轮中「暂停并补充信息」增量消息（桌面端 is_supplement 标记）：
+   * 并入当前轮消息流、以「补充信息」简单信息条渲染，不开启新轮
+   */
+  | { kind: 'supplement'; message: MobileUserMessage }
+  | {
+      kind: 'tools';
+      group: DisplayGroup & { type: 'tools' };
+      key: string;
+      /** 是否为分组序列中的末组（统一工具组自动展开 isLastUnit 语义的一部分） */
+      isLastGroup: boolean;
+    };
+/** 单个轮次的数据结构 */
+export interface TurnData {
+  /** 轮次在 turns 数组中的索引（0 = 最早已加载的轮次） */
+  turnIndex: number;
+  /** 该轮次的用户消息 */
+  userMessage: Extract<FlatMsgItem, { kind: 'user' }>;
+  /** 该轮次的助手/工具/统一工具组消息（不含用户消息） */
+  assistantMessages: FlatMsgItem[];
+}
+// ─── Split Function ─────────────────────────────────
+/**
+ * 将扁平消息列表按 user 消息边界拆分为轮次数组。
+ *
+ * 拆分规则：
+ * - 遍历 flatMessages，每遇到一条 kind='user' 的消息即开始新轮次
+ * - kind='supplement'（轮中「暂停并补充信息」增量消息）并入当前轮的消息列表，
+不开启新轮
+ *   （与桌面端「补充消息归入当前轮」口径一致）
+ * - 首条消息如果不是 user，则丢弃（轮次必须从 user 开始）
+ * - 每个轮次包含该 user 消息及其之后的所有非 user 消息，
+ *   直到下一条 user 消息或数组末尾
+ *
+ * @param flatMessages 已排序的扁平消息列表
+ * @returns 轮次数组（按时间升序，turnIndex 从 0 开始）
+ */
+export function splitFlatMessagesIntoTurns(flatMessages: FlatMsgItem[]): TurnDat
+a[] {
+  const turns: TurnData[] = [];
+  let currentUserMsg: Extract<FlatMsgItem, { kind: 'user' }> | null = null;
+  let currentAssistants: FlatMsgItem[] = [];
+  for (const item of flatMessages) {
+    if (item.kind === 'user') {
+      // 遇到新的 user 消息 → 结束上一轮
+      if (currentUserMsg !== null) {
+        turns.push({
+          turnIndex: turns.length,
+          userMessage: currentUserMsg,
+          assistantMessages: currentAssistants,
+        });
+      }
+      currentUserMsg = item;
+      currentAssistants = [];
+    } else if (currentUserMsg !== null) {
+      // 当前轮次进行中 → 追加到助手消息列表（含 supplement / assistant / tool_resul
+t / tools）
+      currentAssistants.push(item);
+    }
+    // 如果 currentUserMsg 为 null（即首条消息不是 user），则跳过该消息
+  }
+  // 处理最后一个轮次
+  if (currentUserMsg !== null) {
+    turns.push({
+      turnIndex: turns.length,
+      userMessage: currentUserMsg,
+      assistantMessages: currentAssistants,
+    });
+  }
+  return turns;
+}
+/**
+ * 获取指定轮次中的最后一条 assistant 消息索引（在当前轮次的 assistantMessages 中
+）。
+ * 排除 tools（统一工具组）类型的消息。
+ *
+ * @param turn 当前轮次数据
+ * @returns assistant 消息在 assistantMessages 数组中的索引，若不存在则返回 -1
+ */
+export function getLastAssistantIdxInTurn(turn: TurnData): number {
+  for (let i = turn.assistantMessages.length - 1; i >= 0; i--) {
+    if (turn.assistantMessages[i].kind === 'assistant') return i;
+  }
+  return -1;
+}
+/**
+ * 判断当前轮次是否为最后一轮（最新轮次）。
+ *
+ * @param turns 轮次数组
+ * @param currentTurnIndex 当前轮次索引
+ * @returns 是否为最后一轮
+ */
+export function isLastTurn(turns: TurnData[], currentTurnIndex: number): boolean {
+  return turns.length === 0 || currentTurnIndex === turns.length - 1;
+}
+/**
+ * usageTotals.ts —— 会话级用量汇总归一（纯函数，零 React / RN 依赖）
+ *
+ * 输入：桌面端 `usage_totals` 原始值（协议层只校验到「对象/可空」层，内部字段不可
+信）。
+ * 输出：与 `MobileUsageInfo`（src/types/mobileMessage.ts）同构的四字段对象，或
+ `null`。
+ * 字段口径：camelCase（promptTokens / completionTokens / totalTokens / cost
+），与桌面端下发一致。
+ *
+ * 返回语义（UI 据此决定展示或隐藏）：
+ * - **非对象**（null / undefined / 数组 / 字符串 / 数字等）→ `null`：
+ *   表示「没有权威汇总」（旧桌面端未下发、拉取失败降级）。调用方应**保留**上一次
+成功值，
+ *   不要用 `null` 清空已展示的合计。
+ * - **对象** → 一定返回对象，即便四字段全 0 也返回 0 值对象：
+ *   用于区分「桌面端明确告知 0 消耗」与「缺失/不可用」；是否隐藏由 UI 判断
+ *   （`totalTokens <= 0 && cost <= 0` 时隐藏）。
+ *
+ * 字段归一：
+ * - 四个字段逐个 `Number()`：非有限值（NaN / Infinity / 非数字字符串 / null / undef
+ined）
+ *   或负数 → 0；
+ * - `totalTokens` 缺失或无法转为有限数字时，回退 `promptTokens + completionTok
+ens`；
+ *   若 `totalTokens` 与两者之和不一致，**以 totalTokens 为准**（桌面端权威值，可能
+含缓存命中、
+ *   推理等额外计数）；显式给出 `0` 也视为权威值（不会回退到两者之和）。
+ */
+import type { MobileUsageInfo } from '@/src/types/mobileMessage';
+/** 是否可归一为有限数字（用于区分「缺失/非法」与「明确的 0 / 负数」） */
+function isNumericValue(value: unknown): boolean {
+  if (typeof value === 'number') return Number.isFinite(value);
+  if (typeof value === 'string' && value.trim() !== '') return Number.isFinite(Numb
+er(value));
+  return false;
+}
+/** 归一为非负有限数：非有限值（含 null/undefined/NaN/Infinity/非数字字符串）或
+负数 → 0 */
+function toNonNegativeNumber(value: unknown): number {
+  if (!isNumericValue(value)) return 0;
+  const n = Number(value);
+  return n < 0 ? 0 : n;
+}
+/**
+ * 归一桌面端 `usage_totals`（见文件头注释的返回语义与字段口径）。
+ *
+ * @param raw - 协议层透传的原始值（不可信）
+ * @returns 与 `MobileUsageInfo` 同构的四字段对象；非对象输入返回 `null`
+ */
+export function normalizeUsageTotals(raw: unknown): MobileUsageInfo | null {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const source = raw as Record<string, unknown>;
+  const promptTokens = toNonNegativeNumber(source.promptTokens);
+  const completionTokens = toNonNegativeNumber(source.completionTokens);
+  // totalTokens 显式给出（含 0 / 负数）即按权威值处理；仅「缺失或非法」才回退两者
+之和
+  const totalTokens = isNumericValue(source.totalTokens)
+    ? toNonNegativeNumber(source.totalTokens)
+    : promptTokens + completionTokens;
+  return {
+    promptTokens,
+    completionTokens,
+    totalTokens,
+    cost: toNonNegativeNumber(source.cost),
+  };
+}
+/** 简单 UUID v4 生成器（无需额外依赖） */
+export function generateUUID(): string {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+/**
+ * vaInteractionAutoOpen — 司诏「等待交互自动弹出」kind 无关纯判定层（零 RN 依
+赖，可 node 自测）
+ *
+ * 由来：本文件由 `vaDebuggerAutoOpen.ts`（原 debug 专用）**泛化**而来 —— 把
+「调试等待自动弹出」
+ * 抽象为 kind 无关的「任意等待交互自动弹出」：问卷（`collect_user_input`）/ 调试
+ * （`wait_for_debugger_log`）统一走同一套候选收集 + 去重/TTL/保鲜 + 状态门 + 票
+证门 + 评估。
+ * 旧文件已退化为过渡 re-export 垫片（见 `vaDebuggerAutoOpen.ts`）。
+ *
+ * **单点真源（检测口径）**：等待交互的唯一判定来自 `sessionStatusUtils.detectPen
+dingInteraction`
+ * （返回 `{kind, messageId, toolCallId}`，kind ∈ questionnaire/debug/continue/co
+nfirm）。
+ * 本层**不另写**判定逻辑，只做候选归一 / 去重 / 评估；自动弹出的 kind 白名单由
+ * {@link VA_INTERACTION_AUTO_OPEN_KINDS} 收窄（默认仅 questionnaire/ deb
+ug；继续/确认仍手动）。
+ *
+ * **任务状态门**：候选收集/评估函数均支持可选 `statusGate`，两种门语义如下：
+ * - **默认门**（缺省，`status === 'waiting'` 才纳入）：与既有 debug 实现逐字一致
+，既有自测（E1/E7）语义不变；
+ * - **活跃门**（{@link DEBUGGER_ACTIVE_TASK_STATUS_GATE}，非终态即纳入：`
+queued`/`working`/`waiting` 等）：
+ *   供全局探测中枢（VaInteractionAutoOpen）使用 —— 桥 `list` / 消息拉取是权威等
+待项来源，但桌面推送的
+ *   任务状态可能未及时置 `waiting` → 默认门会漏弹；放宽门后由详情拉取（`not_foun
+d` → 静默/降级）兜住，
+ *   不致误弹已结束项。
+ *
+ * 去重语义（模块级内存 + 时间戳，不持久化）：
+ * - 同一等待项（key = `toolCallId`，缺失时回退 `taskId::messageId`）只自动弹一次；
+ * - 记录带时间戳 + TTL（{@link VA_DEBUGGER_AUTO_OPEN_TTL_MS}）：等待项短
+暂从候选中消失又出现
+ *   （status 抖动 / 推送迟滞）时，TTL 内**不**清除记录 → 抑制「抖动重弹」；
+ * - TTL 过期且不在候选中才清除（此后再次出现视为新等待，可再弹一次）；
+ * - 用户手动关闭弹层后同一等待项不再自动弹（key 仍在记录中）；
+ * - 当前已有 `interactionSheetTaskId`（用户正在看别的交互）→ **不打断**，本次不
+弹；
+ * - **「保鲜（prune/刷新记录时间戳）」与「是否可弹」分离**：只要前台（存在候选
+），评估就持续进行
+ *   （含 list 兜底候选键并入 present 集合），使 list-only 等待项记录时间戳在 overlay 
+阻断期间亦得以刷新；
+ *   `overlayBlocking`（存在任意其它弹层）仅约束「是否真的弹出/登记」——避免停留
+超 TTL 后记录被判过期清除
+ *   → 关闭后同一等待项被重复自动弹。
+ * - **可选票证门（`requireToolCallId`，默认 `false`）**：为 `true` 时，`toolCallId` 去
+空白后为空的候选
+ *   **既不被返回、也不登记**，且其 key **不进 present 集合**（不参与保鲜/去重记录
+）——消除
+ *   「登记但永不弹」的静默漏弹；缺省 `false` 与既有实现逐字一致（既有自测 E1–E10 /
+ G4 语义不变）。
+ *
+ * **去重口径（明确声明）**：本层去重记录**仅会话内（内存）有效，不跨 App 重启持
+久化** ——
+ * 重启后 `_openedRecords` 清空，此前「关闭未作答」的等待项会再次自动弹出。此为
+**有意约定**：
+ * 该记录服务于「抑制同一会话内的重复自动弹出」，而「已由提醒服务（`interactionAl
+erts`）负责的
+ * 跨重启去重」是另一体系（通知/TTS，AsyncStorage，TTL 7 天）；两者职责不同，故
+不在此持久化
+ * （保持零 RN 依赖、可 node 自测）。若后续要求「关闭后跨重启不再弹」，再引入可
+注入存储实现。
+ *
+ * **候选过滤口径**：
+ * - **F2 · dismissed 任务**：`task.dismissed === true`（用户已从司诏面板「移除」
+）的任务不进入
+ *   候选、不探测（用户意图为「不再打扰」）；仅抑制自动弹出提醒，不影响任务状态跟
+踪。
+ * - **F1 · 正在查看的会话**（`excludeConversationIds`）：该会话候选仍参与保鲜，但
+**不自动弹出**
+ *   （由聊天页内联面板承载），避免同一等待项「弹层 + 内联面板」两套 UI 叠加。
+ * - **F9 · kind 白名单统一**：白名单统一作用于「合并后」候选（含外部兜底 `extraCa
+ndidates`），
+ *   防止上游漏过滤时绕过白名单。
+ *
+ * 分层：泛化纯函数（{@link collectInteractionCandidates} / {@link pickCandidates
+ByListItems} /
+ * {@link mergeInteractionCandidates} / {@link interactionKey} / {@link pickAutoO
+penCandidate}）
+ * 与有状态评估（{@link evaluateInteractionAutoOpen} / {@link evaluateInteraction
+AutoOpenWith}）分层；
+ * 兼容包装（debug 命名，供旧文件与既有自测零改动）以**薄委托**形式保留在本文件
+末尾。
+ */
+import type { MobileMessage } from '@/src/types/mobileMessage';
+import { detectPendingInteraction } from './sessionStatusUtils';
+// ─── 常量（沿用旧名再导出，值不变） ────────────────
+/**
+ * 自动弹出自评估节拍（ms；前台时轮询评估，兼顾「命中即弹」的即时性与开销）。
+ * 探测中枢（VaInteractionAutoOpen）的触发点为：挂载一次 + 本间隔节拍轮询 + ov
+erlayGate
+ * 遮挡解除（true→false）时的即时重评估。
+ */
+export const VA_DEBUGGER_AUTO_OPEN_TICK_MS = 2_000;
+/**
+ * 自动弹出「已弹记录」的保留时长（ms；5 分钟）：等待项短暂从候选中消失（status 
+抖动 /
+ * 推送迟滞）时，TTL 内**不**清除记录，避免其再次出现时重复弹；TTL 过期且不在候
+选中才清除。
+ */
+export const VA_DEBUGGER_AUTO_OPEN_TTL_MS = 5 * 60_000;
+/** 桥 `list` 兜底调用的最小间隔（ms；节流，避免高频 list——list 零 relay、成本低但
+不宜密集）。 */
+export const VA_DEBUGGER_LIST_FALLBACK_MIN_INTERVAL_MS = 5_000;
+/**
+ * 「消息拉取兜底」探测的最小间隔（ms；按任务节流）。
+ *
+ * 用途：桌面 registry 只收录「**有在途司诏请求**」会话的交互上报（`voiceAssistant
+Commands.pendingBySession`，
+ * 仅由桌面司诏命令链路登记）——**移动端 relay 交办的会话不在此集合内**（relay 链
+路只写交办链接
+ * `_vaDispatchLink`），其 `wait_for_debugger_log` 等待项**不会出现在 registry**。
+此时若本地也无该会话
+ * 消息缓存（用户未打开过该会话），仅靠「本地消息 + registry」会**静默漏弹**。
+ * 故对「桌面已标记等待回答（task.status === 'waiting'）且本地无缓存」的司诏任务
+，按本间隔节流拉取
+ * 会话消息（`pullMessages` → `parsePendingInteractionDetails`）取等待项票证 —
+— 与问卷/交互弹层同源、
+ * **不依赖 registry**；探测结果并入候选（优先于 registry 兜底候选）。
+ * 取值大于 registry list 兜底节流：探测含一次消息拉取（relay），无等待项时也需有界
+成本。
+ */
+export const VA_DEBUGGER_PROBE_MIN_INTERVAL_MS = 8_000;
+/**
+ * 「消息拉取兜底」在任务**非 `waiting`**（但仍活跃）时的最小间隔（ms；F8 降本）
+。
+ *
+ * F3 放宽探测状态门（不再要求 `status === 'waiting'`，以覆盖「桌面状态推送迟滞」
+导致的漏弹）后，
+ * 若一律按 {@link VA_DEBUGGER_PROBE_MIN_INTERVAL_MS} 节流，会让所有活跃
+未覆盖任务（含纯工作态、
+ * 无任何等待项者）都按 8s 拉取 → 稳态无效 relay 往返。故对**非等待态**任务改用更
+长间隔，
+ * 仅作「状态迟滞窗口」的兜底探测（`waiting` 态仍用 8s）。
+ */
+export const VA_DEBUGGER_PROBE_IDLE_MIN_INTERVAL_MS = 30_000;
+/**
+ * 「探测负结果」退避时长（ms；F8 降本）：某任务探测到**非白名单等待项**（`conti
+nue` / `confirm` 等，
+ * 不纳入自动弹出）时，在其结果未改变的窗口内不必按 8s 反复拉取；按本 TTL 退避，
+到期后再复核
+ * （避免长期漏检「等待项种类变化」）。
+ */
+export const VA_DEBUGGER_PROBE_SKIP_TTL_MS = 60_000;
+/**
+ * **自动弹出的 kind 白名单**：默认仅「问卷 / 调试」纳入自动弹出；继续/确认仍走手
+动「去回答」。
+ * 后续扩展只需在此数组追加 kind（其检测口径已由 detectPendingInteraction 覆盖）
+。
+ */
+export const VA_INTERACTION_AUTO_OPEN_KINDS: readonly AutoOpenKind[] = [
+  'questionnaire',
+  'debug',
+];
+// ─── 任务状态门（默认口径与既有行为逐字一致） ──────
+/**
+ * 「终态」任务状态：任务已结束，其会话不可能再有活跃的等待交互 —— 活跃状态门
+据此排除。
+ * 阶段 C：补 `cancelled`（本机取消）；`terminated` 保留旧交办语义。
+ */
+export const DEBUGGER_WAIT_TERMINAL_TASK_STATUSES = [
+  'done',
+  'error',
+  'cancelled',
+  'terminated',
+];
+/**
+ * 「活跃」任务状态门（供全局探测中枢使用）：**非终态**即视为活跃
+ * （`queued` / `processing` / `working` / `waiting` 等）。
+ *
+ * 放宽状态门的目的：桥 `list` / 消息拉取是**权威等待项**来源，但桌面推送的任务状态
+可能未及时置 `waiting`
+ * （仍为 `queued` / `working`）→ 若沿用默认 `waiting`-only 门会漏弹（"应该弹却没
+弹"的典型单向依赖）。
+ * 详情拉取仍会以实际等待项为准（`not_found` → 静默/降级），故放宽门不致误弹已结
+束项。
+ */
+export const DEBUGGER_ACTIVE_TASK_STATUS_GATE = (status: string): boolean =
+>
+  !DEBUGGER_WAIT_TERMINAL_TASK_STATUSES.includes(status);
+/** 任务状态门：入参为任务状态字符串，返回是否把该任务纳入候选评估。 */
+export type DebuggerWaitStatusGate = (status: string) => boolean;
+/** 默认状态门：仅 `waiting`（与既有实现逐字一致；缺省即此门）。 */
+const defaultDebuggerWaitStatusGate: DebuggerWaitStatusGate = (status) => sta
+tus === 'waiting';
+// ─── 类型 ──────────────────────────────────────────
+/** 纳入自动弹出的等待交互种类（自动白名单元素的类型收窄）。 */
+export type AutoOpenKind = 'questionnaire' | 'debug';
+/** 判定所需的最小任务视图（与 VaTask 结构兼容；只读所需字段，避免循环依赖） */
+export interface InteractionTaskLike {
+  id: string;
+  status: string;
+  conversationId?: string;
+  /**
+   * 任务是否已被用户「移除」（`dismissTask` 置位；数据保留供裁剪策略使用）。
+   * 自动弹出/探测**跳过 dismissed 任务**：用户移除的意图是「不再打扰」，其等待交
+互不应再全局弹出
+   * （对照 `prompt.ts` 亦过滤 dismissed）。注意：此处仅抑制「自动弹出提醒」，不影
+响任务状态跟踪
+   * （`taskTracker` 的 dismiss 语义仍是「仅显示层」）。
+   */
+  dismissed?: boolean;
+}
+/** 兼容别名：旧 debug 专用命名（等价于 {@link InteractionTaskLike}）。 */
+export type DebuggerWaitTaskLike = InteractionTaskLike;
+/** 一个「等待交互」候选（task → 会话本地消息中的等待交互；kind 无关）。 */
+export interface InteractionCandidate {
+  taskId: string;
+  kind: AutoOpenKind;
+  toolCallId: string;
+  messageId: string;
+  /**
+   * 候选所属会话 id（本地候选由任务 `conversationId` 带出；外部兜底候选可缺省）。
+   * 供 {@link evaluateInteractionAutoOpenWith} 的 `excludeConversationIds` 判定
+「正在查看的会话」——
+   * 该会话候选仍参与保鲜，但不自动弹出（由聊天页内联面板承载）。
+   */
+  conversationId?: string;
+}
+/** 兼容别名：无 kind 的等待候选（旧 debug 专用形状）。 */
+export interface DebuggerWaitCandidate {
+  taskId: string;
+  toolCallId: string;
+  messageId: string;
+}
+// ─── 纯函数（kind 无关） ───────────────────────────
+/**
+ * 遍历任务收集「等待交互」候选：任务状态通过 `opts.statusGate` 且其会话本地消息
+经
+ * {@link detectPendingInteraction} 命中 `opts.kinds` 白名单。
+ * - `opts.statusGate` 缺省 = **默认门**（仅 `status==='waiting'`），与既有行为逐字
+一致；
+ *   全局探测中枢传活跃门（{@link DEBUGGER_ACTIVE_TASK_STATUS_GATE}，非终
+态）以修复
+ *   「任务状态未及时置 waiting → 漏弹」。
+ * - `opts.kinds` 缺省 = {@link VA_INTERACTION_AUTO_OPEN_KINDS}（问卷 + 调试
+）。
+ * 防御式：tasks 非数组 / 会话无本地消息 / 无等待项 / kind 不在白名单 → 一律跳过，
+不抛。
+ */
+export function collectInteractionCandidates(
+  tasks: readonly InteractionTaskLike[] | null | undefined,
+  messagesByConversation: Record<string, unknown> | null | undefined,
+  opts?: { kinds?: readonly AutoOpenKind[]; statusGate?: DebuggerWaitStatusGate 
+},
+): InteractionCandidate[] {
+  const gate =
+    typeof opts?.statusGate === 'function' ? opts.statusGate : defaultDebuggerWait
+StatusGate;
+  const kinds = Array.isArray(opts?.kinds) ? opts.kinds : VA_INTERACTION_AUTO_O
+PEN_KINDS;
+  const out: InteractionCandidate[] = [];
+  if (!Array.isArray(tasks)) return out;
+  const map =
+    messagesByConversation && typeof messagesByConversation === 'object'
+      ? messagesByConversation
+      : {};
+  for (const task of tasks) {
+    if (!task || typeof task !== 'object') continue;
+    if (task.dismissed === true) continue; // F2：用户已「移除」的任务 → 不自动弹出
+/不探测
+    const status = typeof task.status === 'string' ? task.status : '';
+    if (!gate(status)) continue;
+    const convId = typeof task.conversationId === 'string' ? task.conversationId : '';
+    if (!convId) continue;
+    const messages = (map as Record<string, unknown>)[convId];
+    const info = detectPendingInteraction(messages as MobileMessage[] | undefine
+d);
+    if (!info) continue;
+    if (!kinds.includes(info.kind as AutoOpenKind)) continue;
+    out.push({
+      taskId: task.id,
+      kind: info.kind as AutoOpenKind,
+      toolCallId: info.toolCallId,
+      messageId: info.messageId,
+      conversationId: convId,
+    });
+  }
+  return out;
+}
+/**
+ * 等待项去重键：优先 `toolCallId`（同一工具调用即同一等待项），缺失时回退 `taskId::
+messageId`。
+ * 兼容别名 {@link debuggerWaitKey} 委托本函数。
+ */
+export function interactionKey(candidate: {
+  taskId?: string;
+  toolCallId?: string;
+  messageId?: string;
+}): string {
+  const tc = typeof candidate?.toolCallId === 'string' ? candidate.toolCallId.trim() : 
+'';
+  if (tc) return `tc:${tc}`;
+  const taskId = typeof candidate?.taskId === 'string' ? candidate.taskId : '';
+  const messageId = typeof candidate?.messageId === 'string' ? candidate.messag
+eId : '';
+  return `tm:${taskId}::${messageId}`;
+}
+/**
+ * 纯判定：从候选中挑出「尚未自动弹过」的第一个（按候选顺序，保序）。
+ * - `currentSheetTaskId` 非空（用户正在看别的交互）→ 返回 null（不打断）；
+ * - 已弹过的 key 跳过；无候选/全部已弹 → null。
+ * 泛型：`T` 只需具备 taskId/toolCallId/messageId 可选字段（kind 无关，兼容 debug
+/Interaction 候选）。
+ */
+export function pickAutoOpenCandidate<
+  T extends { taskId?: string; toolCallId?: string; messageId?: string },
+>(input: {
+  candidates: readonly T[] | null | undefined;
+  openedKeys: ReadonlySet<string> | null | undefined;
+  currentSheetTaskId: string | null | undefined;
+}): T | null {
+  if (input?.currentSheetTaskId) return null;
+  const list = Array.isArray(input?.candidates) ? input.candidates : [];
+  const opened = input?.openedKeys instanceof Set ? input.openedKeys : new Set
+<string>();
+  for (const c of list) {
+    if (!c) continue;
+    if (opened.has(interactionKey(c))) continue;
+    return c;
+  }
+  return null;
+}
+/**
+ * 合并「主候选（本地/探测）」与「次候选（桥 list 兜底）」：主候选优先，**按 taskId
+ 去重**
+ * （防止同一任务同时产出两条不同 key 的候选 → 重复弹）。保序（主候选在前）。
+ */
+export function mergeInteractionCandidates(
+  primary: readonly InteractionCandidate[] | null | undefined,
+  secondary: readonly InteractionCandidate[] | null | undefined,
+): InteractionCandidate[] {
+  const out: InteractionCandidate[] = [];
+  const taskIds = new Set<string>();
+  for (const c of Array.isArray(primary) ? primary : []) {
+    if (!c || taskIds.has(c.taskId)) continue;
+    taskIds.add(c.taskId);
+    out.push(c);
+  }
+  for (const c of Array.isArray(secondary) ? secondary : []) {
+    if (!c || taskIds.has(c.taskId)) continue;
+    taskIds.add(c.taskId);
+    out.push(c);
+  }
+  return out;
+}
+/**
+ * 桥 `list` 兜底：对状态通过 `opts.statusGate` 的任务，用桥 list 取回的（workspace-o
+rigin）调试
+ * 等待项，按 `item.sessionId === task.conversationId` 判定该任务会话是否存在调试
+等待。
+ * 命中即视为候选（`toolCallId` 取 `item.toolCallId`；`messageId` 留空）。
+ * - 仅用于 **debug** 兜底；返回值**不带 kind**（{@link DebuggerWaitCandidate}
+）。
+ * - `opts.statusGate` 缺省 = 默认门（仅 `waiting`），与既有行为逐字一致；全局探测
+中枢传活跃门（非终态）。
+ * 防御式：tasks/listItems 非数组 / 字段缺失 → 跳过；同一任务只产出一个候选；永不
+抛。
+ */
+export function pickCandidatesByListItems(
+  tasks: readonly InteractionTaskLike[] | null | undefined,
+  listItems: readonly unknown[] | null | undefined,
+  opts?: { statusGate?: DebuggerWaitStatusGate },
+): DebuggerWaitCandidate[] {
+  const gate =
+    typeof opts?.statusGate === 'function' ? opts.statusGate : defaultDebuggerWait
+StatusGate;
+  const out: DebuggerWaitCandidate[] = [];
+  if (!Array.isArray(tasks) || !Array.isArray(listItems)) return out;
+  // sessionId → toolCallId（同会话多条时取首条）
+  const bySession = new Map<string, string>();
+  for (const raw of listItems) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+    const rec = raw as Record<string, unknown>;
+    const sessionId = typeof rec.sessionId === 'string' ? rec.sessionId.trim() : '';
+    if (!sessionId || bySession.has(sessionId)) continue;
+    bySession.set(sessionId, typeof rec.toolCallId === 'string' ? rec.toolCallId : '');
+  }
+  if (bySession.size === 0) return out;
+  const seenTasks = new Set<string>();
+  for (const task of tasks) {
+    if (!task || typeof task !== 'object') continue;
+    if (task.dismissed === true) continue; // F2：已移除任务不参与桥 list 兜底
+    const status = typeof task.status === 'string' ? task.status : '';
+    if (!gate(status)) continue;
+    const convId = typeof task.conversationId === 'string' ? task.conversationId.tri
+m() : '';
+    if (!convId) continue;
+    if (seenTasks.has(task.id)) continue;
+    if (!bySession.has(convId)) continue;
+    seenTasks.add(task.id);
+    out.push({ taskId: task.id, toolCallId: bySession.get(convId) || '', messageId: '' });
+  }
+  return out;
+}
+// ─── 模块级去重状态（仅内存 + 时间戳，不持久化） ────
+/** 已弹记录：key → 最近一次「仍存在 / 被登记」的时间戳（ms）。 */
+let _openedRecords = new Map<string, number>();
+/** 清空自动弹出记录（仅供自测 / 会话重建时复位）。 */
+export function resetInteractionAutoOpenState(): void {
+  _openedRecords = new Map<string, number>();
+}
+/** 只读当前记录 keys（供自测断言）。 */
+export function peekInteractionAutoOpenState(): string[] {
+  return Array.from(_openedRecords.keys());
+}
+/**
+ * 清理记录（带 TTL，抑制抖动重弹）：
+ * - 仍在候选中 → 刷新时间戳（**保留**记录）；
+ * - 不在候选中且距上次时间戳已超 {@link VA_DEBUGGER_AUTO_OPEN_TTL_MS} → 
+清除；
+ * - 不在候选中但 TTL 内 → 暂时保留（等待项可能只是短暂消失）。
+ * @param now 当前时间戳（ms；默认 `Date.now()`，测试可显式传入以确定性断言）
+。
+ */
+export function pruneAutoOpenedKeys(
+  presentKeys: readonly string[],
+  now: number = Date.now(),
+): void {
+  const present = new Set(Array.isArray(presentKeys) ? presentKeys : []);
+  const at = typeof now === 'number' && Number.isFinite(now) ? now : Date.now
+();
+  for (const [key, ts] of Array.from(_openedRecords.entries())) {
+    if (present.has(key)) {
+      _openedRecords.set(key, at);
+      continue;
+    }
+    if (at - ts > VA_DEBUGGER_AUTO_OPEN_TTL_MS) _openedRecords.delete(key);
+  }
+}
+/** 候选是否携带有效票证（`toolCallId` 去空白后非空）——`requireToolCallId` 过滤与
+保鲜集合共用。 */
+function hasTicket(candidate: { toolCallId?: string } | null | undefined): boolean {
+  return typeof candidate?.toolCallId === 'string' && candidate.toolCallId.trim() !=
+= '';
+}
+// ─── 有状态评估（kind 无关） ───────────────────────
+/**
+ * 有状态评估（含外部兜底候选）：合并候选 → 按 TTL 清理/保鲜记录 → 挑选未弹过者
+并登记。
+ *
+ * **保鲜与「是否可弹」分离**：
+ * - 始终以「本地 + 外部兜底」候选并集（含 list-only 候选键）刷新/清理已弹记录 ——
+ 即便 `overlayBlocking`
+ *   为真（其它弹层开启），评估亦持续**保鲜**，避免 list-only 等待项在弹层停留超 TT
+L 后记录被误清；
+ * - `overlayBlocking` 为真时仅保鲜而**不弹出、不登记** → 不打断用户；overlay 关闭
+后仍按原语义只弹一次。
+ * - `requireToolCallId` 为真时，无票证（`toolCallId` 去空白为空）候选被**前置过滤**
+：不返回、不登记，
+ *   且其 key 不进 present 集合（不参与保鲜）——消除「登记但永不弹」的静默漏弹。
+ * @returns 需要自动弹出的候选（null = 本次无需动作）；调用方据 `candidate.taskId`
+ 调 openInteractionSheetAuto。
+ */
+export function evaluateInteractionAutoOpenWith(input: {
+  tasks: readonly InteractionTaskLike[] | null | undefined;
+  messagesByConversation: Record<string, unknown> | null | undefined;
+  currentSheetTaskId?: string | null;
+  /** 外部兜底候选（本地未命中时由调用方异步提供；可选） */
+  extraCandidates?: readonly InteractionCandidate[] | null;
+  /** 任务状态门（可选；缺省 = 默认门，仅 `waiting`）。透传至本地候选收集。 */
+  statusGate?: DebuggerWaitStatusGate;
+  /** 自动弹出的 kind 白名单（可选；缺省 = 全白名单）。透传至本地候选收集。 */
+  kinds?: readonly AutoOpenKind[];
+  /** overlay 阻断弹出（已有其它弹层）：仍保鲜/清理记录，但不弹、不登记（不打断）
+ */
+  overlayBlocking?: boolean;
+  /**
+   * 是否要求候选携带 `toolCallId`（票证；默认 `false`）。
+   * - `false`（缺省）：与既有语义逐字一致 —— 无票证候选照常返回/登记（key 回退 `t
+askId::messageId`）；
+   * - `true`：`toolCallId` 去空白后为空的候选**既不被返回、也不登记**（不得污染去重
+记录），
+   *   且其 key **不进 present 集合**（不参与保鲜）——消除「登记但永不弹」的静默
+漏弹。
+   */
+  requireToolCallId?: boolean;
+  /**
+   * **正在查看的会话**（聊天页打开；F1）：其候选仍参与保鲜，但**不自动弹出**（由
+页内内联面板承载），
+   * 避免同一等待项「弹层 + 内联面板」两套 UI 叠加。缺省（不传 / 空数组）= 不排除
+任何会话。
+   */
+  excludeConversationIds?: readonly string[] | null;
+  /** 当前时间戳（ms；默认 `Date.now()`） */
+  now?: number;
+}): InteractionCandidate | null {
+  const at = typeof input?.now === 'number' && Number.isFinite(input.now) ? inp
+ut.now : Date.now();
+  const kinds =
+    Array.isArray(input?.kinds) && input.kinds.length > 0
+      ? input.kinds
+      : VA_INTERACTION_AUTO_OPEN_KINDS;
+  const localCandidates = collectInteractionCandidates(input?.tasks, input?.messag
+esByConversation, {
+    kinds,
+    statusGate: input?.statusGate,
+  });
+  const merged = mergeInteractionCandidates(localCandidates, input?.extraCandid
+ates);
+  // F9：白名单统一作用于「合并后」候选（含外部兜底 `extraCandidates`），防止上游
+漏过滤时绕过白名单。
+  const candidates = merged.filter((c) => kinds.includes(c.kind));
+  // 票证门（`requireToolCallId=true`）：无票证候选不参与保鲜集合、不可弹、不登记
+（前置过滤）。
+  const eligible =
+    input?.requireToolCallId === true ? candidates.filter((c) => hasTicket(c)) : candi
+dates;
+  // 保鲜：以「完整候选并集（含外部兜底键）」刷新/清理记录（含 overlay 打开期间）
+。
+  pruneAutoOpenedKeys(eligible.map(interactionKey), at);
+  if (input?.overlayBlocking === true) return null; // 阻断弹出：仅保鲜（不弹、不登
+记）
+  // F1：正在查看（聊天页打开）的会话 → 不自动弹（由页内内联面板承载）。
+  // 注意：仅约束「是否弹出」；其候选仍在上方 present 集合中保鲜（不因排除而记录
+被误清 → 离开即重弹）。
+  const excluded =
+    Array.isArray(input?.excludeConversationIds) && input.excludeConversationIds.l
+ength > 0
+      ? new Set(input.excludeConversationIds.map((x) => String(x)))
+      : null;
+  const poppable =
+    excluded && excluded.size > 0
+      ? eligible.filter((c) => !(c.conversationId && excluded.has(c.conversationId)))
+      : eligible;
+  const candidate = pickAutoOpenCandidate<InteractionCandidate>({
+    candidates: poppable,
+    openedKeys: new Set(_openedRecords.keys()),
+    currentSheetTaskId: input?.currentSheetTaskId ?? null,
+  });
+  if (candidate) _openedRecords.set(interactionKey(candidate), at);
+  return candidate;
+}
+// ─── 兼容导出（薄包装；供旧文件与既有自测零改动） ───
+/** 剥离 kind，归一为旧 `DebuggerWaitCandidate` 形状（无 kind）。 */
+function stripKind(candidate: InteractionCandidate): DebuggerWaitCandidate {
+  return {
+    taskId: candidate.taskId,
+    toolCallId: candidate.toolCallId,
+    messageId: candidate.messageId,
+  };
+}
+/**
+ * 兼容：有状态评估（含桥 list 兜底候选；入参 `extraCandidates` 为**无 kind** 数组）
+。
+ * 内部将兜底候选映射为 `kind:'debug'` 的 {@link InteractionCandidate} 后委托泛化版
+；
+ * 本地候选仅收 `kind==='debug'`（kinds=['debug']）；返回值剥离 kind。
+ * 对外签名与旧文件**逐字一致**。
+ */
+export function evaluateDebuggerAutoOpenWith(input: {
+  tasks: readonly DebuggerWaitTaskLike[] | null | undefined;
+  messagesByConversation: Record<string, unknown> | null | undefined;
+  currentSheetTaskId?: string | null;
+  /** 桥 list 兜底候选（本地未命中时由调用方异步提供；可选） */
+  extraCandidates?: readonly DebuggerWaitCandidate[] | null;
+  /** 任务状态门（可选；缺省 = 默认门，仅 `waiting`）。透传至本地候选收集。 */
+  statusGate?: DebuggerWaitStatusGate;
+  /** overlay 阻断弹出（已有弹层/面板）：仍保鲜/清理记录，但不弹、不登记（不打断
+） */
+  overlayBlocking?: boolean;
+  /** 是否要求候选携带 `toolCallId`（票证；默认 `false`）。语义同泛化版。 */
+  requireToolCallId?: boolean;
+  /** 当前时间戳（ms；默认 `Date.now()`） */
+  now?: number;
+}): DebuggerWaitCandidate | null {
+  const extra = Array.isArray(input?.extraCandidates)
+    ? input.extraCandidates.map(
+        (c): InteractionCandidate => ({
+          taskId: c.taskId,
+          kind: 'debug',
+          toolCallId: c.toolCallId,
+          messageId: c.messageId,
+        }),
+      )
+    : input?.extraCandidates ?? null;
+  const candidate = evaluateInteractionAutoOpenWith({
+    tasks: input?.tasks,
+    messagesByConversation: input?.messagesByConversation,
+    currentSheetTaskId: input?.currentSheetTaskId ?? null,
+    extraCandidates: extra as readonly InteractionCandidate[] | null | undefined,
+    statusGate: input?.statusGate,
+    kinds: ['debug'],
+    overlayBlocking: input?.overlayBlocking === true,
+    requireToolCallId: input?.requireToolCallId === true,
+    now: input?.now,
+  });
+  return candidate ? stripKind(candidate) : null;
+}
+/**
+ * vaToolDisplayPolicy — 司诏（移动端）工具调用「展示策略」唯一真源
+ *
+ * 背景（2026-11-13）：移动司诏对话流的工具调用此前逐条平铺（VaToolActivityRow
+），
+ * 一次回复里「查会话 → 查任务 → 交办任务 → 口播」会占 4 行，窄屏纵向空间被大量
+占用。
+ * 本模块把「工具名 → 展示方式」做成声明式配置，渲染层不再写 if 判断：
+ *
+ * - group  ：收进同一个折叠工具组（默认折叠；组头显示「N 个工具调用 · x 完成 y 进
+行中」）；
+ * - pinned ：摘要固定（不折叠，单独一张卡；当前为 create_task / dispatch_task）；
+ * - single ：逐条平铺（不折叠、不进组；交互等待、媒体展示、交付结果等需要常显入
+口的工具）；
+ * - hidden ：完全不渲染、也不计入工具组的调用条数（当前为 speak_to_user）。
+ *
+ * 扩展方式：新增工具只需在 `VA_TOOL_DISPLAY_POLICY` 加一行；同族工具可在
+ * `VA_TOOL_DISPLAY_FAMILY_RULES` 加前缀规则（显式表优先）。默认 'group'，
+ * 未登记工具不会被丢弃，只是归入工具组。
+ *
+ * 纯逻辑：只依赖 messageTimeline 的纯函数与 store 的 **类型**（type-only），
+ * 不引用 React / RN / i18n，可在 node 测试中直接打包执行。
+ */
+import {
+  buildTimelineKeys,
+  type VaTimelineEntry,
+} from '@/src/services/voiceAssistant/messageTimeline';
+import type { VaToolEvent } from '@/src/stores/voiceAssistantStore';
+// ─── 展示策略（声明式映射）────────────────────────────
+/** 展示方式（group=折叠组 / pinned=摘要固定 / single=逐条平铺 / hidden=完全隐
+藏） */
+export type VaToolDisplayMode = 'group' | 'pinned' | 'single' | 'hidden';
+/** 工具名 → 展示方式（显式表；新增工具在此登记） */
+export const VA_TOOL_DISPLAY_POLICY: Readonly<
+  Record<string, VaToolDisplayMode>
+> = Object.freeze({
+  // ── 摘要固定：交办任务类（用户最关心的一条结果，不折叠）──
+  dispatch_task: 'pinned',
+  create_task: 'pinned',
+  // ── 口播：完全隐藏（语音照常播放，UI 等同不存在）──
+  speak_to_user: 'hidden',
+  // ── 隐藏展示的其它工具（与桌面 hide_tool_call 口径一致）──
+  setup_email_account: 'hidden',
+  // ── 逐条平铺：交互等待 / 展示类 / 媒体结果 / 交付结果，折叠会丢失操作入口或结果
+ ──
+  ask_user: 'single',
+  collect_user_input: 'single',
+  wait_for_debugger_log: 'single',
+  await_debugger_log: 'single',
+  show_3d_cube_file: 'single',
+  show_media_file: 'single',
+  read_media_file: 'single',
+  generate_image: 'single',
+  generate_video: 'single',
+  generate_music: 'single',
+  text_to_speech: 'single',
+  // 旧名：历史消息仍逐条平铺
+  generate_audio: 'single',
+  deliver_file: 'single',
+  // ── 查询类：显式登记，便于审阅；与默认 'group' 行为一致 ──
+  list_sessions: 'group',
+  list_workspaces: 'group',
+  search_sessions: 'group',
+  get_session_info: 'group',
+  get_session_result: 'group',
+  get_task_status: 'group',
+  get_task_result: 'group',
+  search_web: 'group',
+  get_webpage_content: 'group',
+  search_history: 'group',
+  list_archives: 'group',
+});
+/** 同族前缀规则（显式表优先；顺序敏感，先匹配者生效） */
+export const VA_TOOL_DISPLAY_FAMILY_RULES: ReadonlyArray<
+  readonly [RegExp, VaToolDisplayMode]
+> = Object.freeze([
+  // 预留：新增工具族时在此追加，例如 [/^live_/, 'group']。
+  // 当前不设规则，保证未登记工具走默认 'group'（不丢调用、不误平铺）。
+]);
+/** 未登记工具的默认展示方式（折叠组；保证新增工具不会从界面上消失） */
+export const VA_TOOL_DISPLAY_DEFAULT: VaToolDisplayMode = 'group';
+function normalizeToolName(name: unknown): string {
+  return typeof name === 'string' ? name.trim() : '';
+}
+/**
+ * 工具名 → 展示方式：
+ * 显式表 → 前缀规则 → 默认 'group'（永不抛错、永不返回空）。
+ */
+export function getVaToolDisplayMode(name: unknown): VaToolDisplayMode {
+  const toolName = normalizeToolName(name);
+  if (!toolName) return VA_TOOL_DISPLAY_DEFAULT;
+  if (Object.prototype.hasOwnProperty.call(VA_TOOL_DISPLAY_POLICY, toolName))
+ {
+    return VA_TOOL_DISPLAY_POLICY[toolName];
+  }
+  for (const [re, mode] of VA_TOOL_DISPLAY_FAMILY_RULES) {
+    if (re.test(toolName)) return mode;
+  }
+  return VA_TOOL_DISPLAY_DEFAULT;
+}
+/** 是否折叠进工具组（未登记工具默认 true） */
+export function isVaToolGrouped(name: unknown): boolean {
+  return getVaToolDisplayMode(name) === 'group';
+}
+/** 是否摘要固定（create_task / dispatch_task） */
+export function isVaToolPinned(name: unknown): boolean {
+  return getVaToolDisplayMode(name) === 'pinned';
+}
+/** 是否完全隐藏（speak_to_user 等；隐藏工具不渲染、不计数） */
+export function isVaToolHidden(name: unknown): boolean {
+  return getVaToolDisplayMode(name) === 'hidden';
+}
+// ─── 渲染块（时间线 → 展示块）────────────────────────
+/**
+ * 单条消息的展示块：
+ * - entry      ：思考 / 正文段（保持时间线位置）；
+ * - toolGroup  ：折叠工具组（整条回复只生成 **一个**；位置取第一条可归集工具）；
+ * - pinnedTool ：摘要固定卡（保持实际发生位置）；
+ * - singleTool ：逐条平铺的普通工具行（保持实际发生位置）。
+ */
+export type VaMessageDisplayBlock =
+  | {
+      kind: 'entry';
+      entry: VaTimelineEntry;
+      entryIndex: number;
+      key: string;
+    }
+  | { kind: 'toolGroup'; key: string; events: VaToolEvent[] }
+  | { kind: 'pinnedTool'; key: string; event: VaToolEvent }
+  | { kind: 'singleTool'; key: string; event: VaToolEvent };
+/**
+ * 把消息时间线编译为展示块（纯函数、O(n) 单遍）：
+ *
+ * 1. `speak` 条目与 `hidden` 工具（speak_to_user）直接丢弃，不占行、不计数；
+ * 2. 所有 `group` 工具合并为 **一个** 工具组（满足「同一次回复内多个工具调用合并
+到
+ *    同一个折叠组」；位置取第一条可归集工具，避免每条各占一张卡）；
+ * 3. `pinned` 工具保持实际位置逐张展示（交办任务摘要卡）；
+ * 4. `single` 工具保持实际位置逐条平铺；
+ * 5. 思考 / 正文段保持原位置，key 沿用 buildTimelineKeys（避免重排导致 Markdown
+ 重建）。
+ *
+ * 说明：工具组在首次遇到可归集工具时创建，后续工具不断追加到同一 events 数组；
+ * 组 key 取首条事件 id，流式扩张期间组件实例与用户手动展开状态保持稳定。
+ */
+export function buildVaMessageDisplayPlan(
+  timeline: readonly VaTimelineEntry[],
+  events: readonly VaToolEvent[],
+): VaMessageDisplayBlock[] {
+  const entries = Array.isArray(timeline) ? timeline : [];
+  const eventList = Array.isArray(events) ? events : [];
+  const eventById = new Map<string, VaToolEvent>();
+  for (const event of eventList) {
+    if (event && typeof event.id === 'string' && event.id) {
+      eventById.set(event.id, event);
+    }
+  }
+  const timelineKeys = buildTimelineKeys(entries);
+  const blocks: VaMessageDisplayBlock[] = [];
+  /** 归入同一个工具组的事件（按时间线顺序；组块引用该数组，后续追加自动生效） */
+  const groupedEvents: VaToolEvent[] = [];
+  let groupBlock: VaMessageDisplayBlock | null = null;
+  for (let index = 0; index < entries.length; index += 1) {
+    const entry = entries[index];
+    if (!entry) continue;
+    // 播报条目：完全隐藏（语音由 speech 队列独立播放，UI 不留痕）
+    if (entry.kind === 'speak') continue;
+    if (entry.kind === 'tool') {
+      const event = eventById.get(entry.eventId);
+      if (!event) continue;
+      const mode = getVaToolDisplayMode(event.name);
+      if (mode === 'hidden') continue;
+      if (mode === 'pinned') {
+        blocks.push({
+          kind: 'pinnedTool',
+          key: `pinned-${event.id}`,
+          event,
+        });
+        continue;
+      }
+      if (mode === 'single') {
+        blocks.push({
+          kind: 'singleTool',
+          key: `single-${event.id}`,
+          event,
+        });
+        continue;
+      }
+      // group：整条消息只建一个组块；位置取第一条可归集工具
+      groupedEvents.push(event);
+      if (!groupBlock) {
+        groupBlock = {
+          kind: 'toolGroup',
+          key: `group-${event.id}`,
+          events: groupedEvents,
+        };
+        blocks.push(groupBlock);
+      }
+      continue;
+    }
+    // 思考 / 正文段：保持时间线位置与稳定 key
+    blocks.push({
+      kind: 'entry',
+      entry,
+      entryIndex: index,
+      key: timelineKeys[index] || `entry-${index}`,
+    });
+  }
+  return blocks;
+}
+// ─── 工具组汇总（计数 / 摘要用）──────────────────────
+export interface VaToolGroupCounts {
+  /** 计入工具组的调用总数（hidden / pinned / single 不计） */
+  total: number;
+  done: number;
+  running: number;
+  error: number;
+}
+/** 统计工具组的调用数（按状态分档；hidden / pinned / single 防御性排除） */
+export function summarizeVaToolGroup(
+  events: readonly VaToolEvent[],
+): VaToolGroupCounts {
+  const counts: VaToolGroupCounts = {
+    total: 0,
+    done: 0,
+    running: 0,
+    error: 0,
+  };
+  if (!Array.isArray(events)) return counts;
+  for (const event of events) {
+    if (!event || getVaToolDisplayMode(event.name) !== 'group') continue;
+    counts.total += 1;
+    if (event.status === 'done') counts.done += 1;
+    else if (event.status === 'running') counts.running += 1;
+    else if (event.status === 'error') counts.error += 1;
+  }
+  return counts;
+}
+/** 工具组是否存在进行中 / 失败的调用（组头状态标识用） */
+export function inspectVaToolGroupStatus(
+  events: readonly VaToolEvent[],
+): { hasRunning: boolean; hasError: boolean } {
+  const counts = summarizeVaToolGroup(events);
+  return { hasRunning: counts.running > 0, hasError: counts.error > 0 };
+}
+// ─── 交办任务摘要卡（标题 / 参数提取）────────────────
+/** 摘要卡标题码点上限（单行省略；按码点截断，不切裂 emoji） */
+const TASK_CARD_TITLE_MAX_CODE_POINTS = 80;
+/** 单行化：取首行 + 连续空白折叠为单空格 + trim */
+function toSingleLine(text: string): string {
+  const firstLine = text.split(/\r?\n/, 1)[0] ?? '';
+  return firstLine.replace(/\s+/g, ' ').trim();
+}
+/** 按码点截断（超出补 …） */
+function clampCodePoints(text: string, max: number): string {
+  const points = Array.from(text);
+  if (points.length <= max) return text;
+  return `${points.slice(0, max).join('')}…`;
+}
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+/**
+ * 从（可能被截断的）JSON 参数文本中宽松读取字符串字段：
+ * - 优先匹配完整 `"field":"..."`；
+ * - 参数被截断（无闭引号）时匹配到文本末尾，至少能拿到前半段；
+ * - 反转义失败时回退原文（不抛错）。
+ */
+function readJsonStringField(text: string, field: string): string {
+  if (!text) return '';
+  const key = escapeRegExp(field);
+  const closed = new RegExp(`"${key}"\\s*:\\s*"((?:\\\\.|[^"\\\\])*)"`);
+  const truncated = new RegExp(`"${key}"\\s*:\\s*"((?:\\\\.|[^"\\\\])*)$`);
+  const match = text.match(closed) || text.match(truncated);
+  if (!match) return '';
+  const raw = match[1] ?? '';
+  try {
+    const decoded = JSON.parse(`"${raw}"`);
+    return typeof decoded === 'string' ? decoded : '';
+  } catch {
+    return raw
+      .replace(/\\n/g, ' ')
+      .replace(/\\"/g, '"')
+      .replace(/\\\\/g, '\\');
+  }
+}
+/**
+ * 交办任务摘要卡标题（create_task / dispatch_task 共用）：
+ * 优先 args.title → args.text 首行 → 参数 JSON 主路径 → resultSummary 首行。
+ * 返回单行、≤80 码点；全部缺失 → ''（调用方用词条兜底）。
+ */
+export function extractVaTaskCardTitle(
+  event: Pick<VaToolEvent, 'argsText' | 'resultSummary'>,
+): string {
+  if (!event) return '';
+  const argsText = typeof event.argsText === 'string' ? event.argsText : '';
+  const explicitTitle = readJsonStringField(argsText, 'title');
+  if (explicitTitle) {
+    return clampCodePoints(toSingleLine(explicitTitle), TASK_CARD_TITLE_MAX_CO
+DE_POINTS);
+  }
+  const text = readJsonStringField(argsText, 'text');
+  if (text) {
+    return clampCodePoints(toSingleLine(text), TASK_CARD_TITLE_MAX_CODE_POI
+NTS);
+  }
+  // 完整 JSON（宽松字段未命中时）兜底：title / text 任一有效字符串
+  if (argsText) {
+    try {
+      const parsed: unknown = JSON.parse(argsText);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const obj = parsed as Record<string, unknown>;
+        for (const field of ['title', 'text'] as const) {
+          const value = obj[field];
+          if (typeof value === 'string' && value.trim()) {
+            return clampCodePoints(
+              toSingleLine(value),
+              TASK_CARD_TITLE_MAX_CODE_POINTS,
+            );
+          }
+        }
+      }
+    } catch {
+      // 截断 / 非法 JSON：上面的宽松提取已尽力，继续走 resultSummary
+    }
+  }
+  const summary =
+    typeof event.resultSummary === 'string'
+      ? toSingleLine(event.resultSummary)
+      : '';
+  // create_task 的成功回执是 JSON（{"status":"queued","taskId":…}），不是人类可读
+标题；
+  // 旧消息缺 argsText 时宁可回退「任务」词条，也不把 JSON 串直接展示给用户。
+  if (/^[\[{]/.test(summary)) return '';
+  return clampCodePoints(summary, TASK_CARD_TITLE_MAX_CODE_POINTS);
+}
+/**
+ * vaTurnUtils — 移动端司诏面板「用户请求轮次」拆分纯逻辑（2026-09-30 消息轮次
+化）
+ *
+ * 对齐「用户请求轮次」概念（桌面工作区 conversation-turn / 移动工作区单轮次视图
+），
+ * 把司诏面板消息数组（store.messages，trimMessages 已按「轮」整轮裁剪）按 user
+ 消息
+ * 切分为轮次分段：每个 role==='user' 消息开启新的一轮，其后的 assistant / report
+ * 消息归属该轮；窗口截断产生的前导无头段（首个 user 之前）照常渲染、userMessag
+e 为
+ * null、不参与粘顶。
+ *
+ * 输出分段：Array<{ key: string; userMessage: VaMessage | null; data: VaMessage[]
+ }>
+ * - key         SectionList section key（轮次头消息 id / 前导段首条消息标识；稳定互不
+重复）；
+ * - userMessage 开启该轮的 user 消息（前导无头段 → null；渲染为全宽「轮次头」）
+；
+ * - data        轮内消息（保序、保引用；不含轮次头消息本身，由 renderItem 渲染）。
+ *
+ * 边界：
+ * - 空数组 / 非数组 → []；
+ * - 首个 user 之前的内容 → 单个前导无头段（userMessage: null；整段均为 data）；
+ * - 连续多条 user（异常数据）→ 各自成轮（前者 data 为空）；
+ * - 不含 user 的输入 → 单个前导无头段（全部消息为 data）。
+ *
+ * 约束：纯函数、无副作用、无 React / runtime / 词条依赖；O(n) 单遍；
+ * 仅 type-only import（不拉入 RN 运行时依赖，可被 esbuild 独立打包自测）。
+ */
+import type { VaMessage } from '@/src/stores/voiceAssistantStore';
+// ─── Types ──────────────────────────────────────────
+/** 单个轮次分段（SectionList section 形状；见文件头契约） */
+export interface VaTurnSection {
+  /** SectionList section key（轮次头消息 id / 前导段首条消息标识；稳定互不重复） */
+  key: string;
+  /** 开启该轮的 user 消息（前导无头段 → null，不参与粘顶） */
+  userMessage: VaMessage | null;
+  /** 轮内消息（保序、保引用；不含轮次头消息本身） */
+  data: VaMessage[];
+}
+// ─── Split Function ─────────────────────────────────
+/** 消息稳定标识（section key 生成用；id → 下标兜底） */
+function messageIdentity(message: VaMessage, index: number): string {
+  const id = message?.id;
+  return id !== undefined && id !== null ? String(id) : `#${index}`;
+}
+/**
+ * 按「用户请求轮次」切分消息数组（纯函数；见文件头契约）。
+ *
+ * 拆分规则：
+ * - 遍历 messages，每遇到一条 role==='user' 消息即开启新的一轮（该消息即轮次头
+）；
+ * - 后续非 user 消息（assistant / report）归入当前轮 data，保序、保引用；
+ * - 首个 user 之前的内容 → 单个前导无头段（userMessage: null；不开启新轮）；
+ * - 不复制 / 不改写任何消息对象（仅引用透传）。
+ *
+ * @param messages store.messages（按时间升序的扁平消息数组）
+ * @returns 轮次分段数组（空 / 非数组输入 → []）
+ */
+export function splitVaMessagesIntoTurns(
+  messages: VaMessage[],
+): VaTurnSection[] {
+  const list = Array.isArray(messages) ? messages : [];
+  const sections: VaTurnSection[] = [];
+  /** 进行中的分段（null = 尚未开始） */
+  let current: VaTurnSection | null = null;
+  for (let i = 0; i < list.length; i += 1) {
+    const message = list[i];
+    if (message.role === 'user') {
+      current = {
+        key: `va-turn-${messageIdentity(message, i)}`,
+        userMessage: message,
+        data: [],
+      };
+      sections.push(current);
+      continue;
+    }
+    if (!current) {
+      // 前导无头段：首个 user 之前的内容（无轮次头、不粘顶；照常渲染）
+      current = {
+        key: `va-turn-head-${messageIdentity(message, i)}`,
+        userMessage: null,
+        data: [],
+      };
+      sections.push(current);
+    }
+    current.data.push(message);
+  }
+  return sections;
+}
+/**
+ * voiceTranscript — 语音转写文本并入输入框的合并规则（纯模块，零 RN 依赖）
+ *
+ * 对齐桌面端内联语音的插入口径（front_ui useVoiceInput.js
+ * insertVoiceTranscriptAtSavedSelection：识别结果以「 文本 」形式写入）：
+ * - 转写文本先 trim；空白转写不改变原值（防误清）；
+ * - 原值为空（或全空白）→ 直接采用转写文本；
+ * - 原值末尾已有空白 → 直接追加；否则以单个空格分隔追加
+ *   （拉丁文需要词间分隔；中文场景多出的一个空格无碍阅读）。
+ *
+ * 移动端无桌面端的光标选区追踪，一律追加到文本末尾。
+ */
+/** 合并语音转写文本到现有输入（返回新值；纯函数，供自测直接调用） */
+export function mergeVoiceTranscript(existing: string, transcript: string): string {
+  const prev = typeof existing === 'string' ? existing : '';
+  const addition = (typeof transcript === 'string' ? transcript : '').trim();
+  if (!addition) return prev;
+  if (!prev.trim()) return addition;
+  return /\s$/.test(prev) ? `${prev}${addition}` : `${prev} ${addition}`;
+}
+export default mergeVoiceTranscript;
+/**
+ * workspacePersistenceGuards — 工作区持久化/分页的纯决策函数
+ *
+ * 为什么单独成文件：这些判断是「离线缓存 + 分页 + 司诏会话拉取」的关键分支，
+ * 需要在 `scripts/checks/check-workspace-persistence.mjs` 里做**行为级**断言。
+ * 本文件不 import 任何运行时模块（只用本地类型），因此可被 TypeScript
+ * transpileModule 后在 Node 里直接执行（不依赖 RN/Expo 运行时）。
+ */
+/** `workspace_conversations_batch` 中与「是否首屏真实帧」相关的字段 */
+export type WorkspaceBatchLike = {
+  unchanged?: boolean;
+  offset?: number;
+  conversations?: unknown;
+};
+/**
+ * P1-2：是否是「首屏真实列表」帧。
+ *
+ * 同一连接上并行的消费者不止司诏工具（详情页轮询 / 下拉刷新 / 回前台补拉），
+ * 桌面端会把所有帧广播给所有订阅者。因此必须过滤：
+ * - `unchanged === true`：内容未变短路帧，**不带** conversations；
+ * - `offset > 0`：其它消费者的分页续页，不是完整首屏；
+ * - `conversations` 非数组：removed-only / 异常帧。
+ *
+ * 协议当前没有 request id（pull 请求不带、batch 不回），以上三项是现有字段
+ * 能给出的最强约束；旧桌面不带 offset → 按首屏处理（兼容）。
+ */
+export function isAuthoritativeSessionBatch(batch: WorkspaceBatchLike | null | un
+defined): boolean {
+  if (!batch || typeof batch !== 'object') return false;
+  if (batch.unchanged === true) return false;
+  if (!Array.isArray(batch.conversations)) return false;
+  return batch.offset === undefined || batch.offset === 0;
+}
+/**
+ * P2-8：计算详情页下一页 offset。
+ *
+ * - 服务端已下发条数（batch 的 offset + conversations.length，取 max）是权威基线
+；
+ * - 请求基线兜住「首屏 batch 尚未到达」的窗口（focus 时置为 20）；
+ * - **不能用 conversations.length**：缓存水合 50 条时会直接跳过桌面首屏 20–49。
+ */
+export function resolveNextSessionOffset(
+  serverLoadedCount: number | null | undefined,
+  requestBaseline: number | null | undefined,
+): number {
+  const server = typeof serverLoadedCount === 'number'
+    && Number.isFinite(serverLoadedCount)
+    && serverLoadedCount > 0
+    ? Math.floor(serverLoadedCount)
+    : 0;
+  const baseline = typeof requestBaseline === 'number'
+    && Number.isFinite(requestBaseline)
+    && requestBaseline > 0
+    ? Math.floor(requestBaseline)
+    : 0;
+  return Math.max(server, baseline);
+}
+/** 缓存里已有的会话计数元数据（totalCount 恒为数值） */
+export type WorkspaceConversationsMetaSnapshot = {
+  totalCount: number;
+  hasMore: boolean;
+};
+/** `workspace_list` 下发的元数据（可能缺省 / 未知为 0） */
+export type WorkspaceConversationsMetaIncoming = {
+  totalCount?: number | null;
+  hasMore?: boolean;
+};
+/**
+ * P2-4：合并 `workspace_list` 元数据，避免「未知计数 0」覆盖有效缓存。
+ *
+ * 桌面端对「未打开且无摘要」的工作区恒发 `total_conversation_count: 0`、
+ * `has_more_conversations: false`。这不是权威值：
+ * - totalCount 仅在 `> 0` 或缓存本身为 0 时采纳；
+ * - hasMore 的 false 仅在计数可信（incoming > 0）或缓存本来就是 false 时生效，
+ *   绝不把已缓存的 `has_more=true` 降级成 false（否则冷启动后无法继续分页）。
+ */
+export function resolveWorkspaceConversationsMeta(
+  current: WorkspaceConversationsMetaSnapshot,
+  incoming: WorkspaceConversationsMetaIncoming,
+): WorkspaceConversationsMetaSnapshot {
+  const incomingTotal = typeof incoming.totalCount === 'number'
+    && Number.isFinite(incoming.totalCount)
+    && incoming.totalCount >= 0
+    ? incoming.totalCount
+    : null;
+  const totalCount = incomingTotal !== null
+    && (incomingTotal > 0 || current.totalCount === 0)
+    ? incomingTotal
+    : current.totalCount;
+  const totalIsAuthoritative = incomingTotal !== null && incomingTotal > 0;
+  const hasMore = typeof incoming.hasMore === 'boolean'
+    ? (incoming.hasMore === true || totalIsAuthoritative || current.hasMore !== tru
+e
+      ? incoming.hasMore
+      : true)
+    : current.hasMore;
+  return { totalCount, hasMore };
+}
+/**
+ * 工作区（Project）排序纯函数 —— 与桌面端 `recent_projects_sort.js` 同口径。
+ *
+ * 排序规则：
+ * 1. 有「最近用户请求消息时间」的工作区排在前面（时间倒序）；
+ * 2. 无该记录的工作区排在后面，组内按最近访问时间 → 服务端更新时间 → 创建时间倒
+序；
+ * 3. 同时间戳按 workspace_path/id 稳定排序，避免列表抖动。
+ *
+ * 移动端数据来源：
+ * - 桌面端 WS `workspace_list`：`last_user_activity` / `last_accessed`（ms）；
+ * - 服务端 `listProjects`：`last_accessed` / `updated_at` / `created_at`（ISO）；
+ * - 已进入过的工作区：`conversations` / `conversation_summary.last_modified`
+ *   （桌面端口径＝最后一条用户消息时间），用于老版本桌面端/缓存场景的兜底。
+ */
+import type { ConversationSummary, Project } from '@/src/types/project';
+/** 归一化时间戳为毫秒（毫秒/秒/ISO/数字字符串；非法 → 0） */
+export function normalizeWorkspaceTimeMs(value: unknown): number {
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value) || value <= 0) return 0;
+    return value < 1e12 ? Math.floor(value * 1000) : Math.floor(value);
+  }
+  if (typeof value === 'string' && value.trim()) {
+    const trimmed = value.trim();
+    if (/^\d+$/.test(trimmed)) return normalizeWorkspaceTimeMs(Number(trimmed
+));
+    const ms = Date.parse(trimmed);
+    return Number.isFinite(ms) && ms > 0 ? ms : 0;
+  }
+  return 0;
+}
+/** 会话摘要是否有历史消息（排除空会话） */
+function conversationHasHistory(conv: ConversationSummary | null | undefined): b
+oolean {
+  if (!conv) return false;
+  return conv.last_message != null || Number(conv.message_count) > 0;
+}
+/**
+ * 工作区最近用户消息时间（毫秒；无记录 → 0）。
+ *
+ * U-05：优先读写入时预计算的 `user_activity_ms`（`withProjectSortKeys`），
+ * 比较器里不再 `Date.parse`；未预计算的项目（API 直出、测试夹具）回退到现算。
+ */
+export function workspaceUserActivityMs(project: Project | null | undefined): numb
+er {
+  if (!project) return 0;
+  const cached = project.user_activity_ms;
+  if (typeof cached === 'number' && Number.isFinite(cached)) return cached;
+  return computeWorkspaceUserActivityMs(project);
+}
+/**
+ * 现算「最近用户消息时间」（毫秒；无记录 → 0）。
+ *
+ * 优先使用桌面端直接下发的 `last_user_activity`；同时与本地会话摘要取最大值，
+ * 保证新消息已到达但轻量列表尚未刷新时排序仍然即时正确。
+ */
+export function computeWorkspaceUserActivityMs(project: Project | null | undefin
+ed): number {
+  if (!project) return 0;
+  let latest = normalizeWorkspaceTimeMs((project as any).last_user_activity);
+  const conversations: Array<ConversationSummary | null | undefined> = [
+    ...(Array.isArray(project.conversations) ? project.conversations : []),
+    project.conversation_summary,
+  ];
+  for (const conv of conversations) {
+    if (!conv || !conversationHasHistory(conv)) continue;
+    // 桌面端会话摘要的 last_modified 口径＝最后一条用户消息时间
+    // （SessionsStorageMixin.computeSessionSortTimestampMs），因此直接参与聚
+合。
+    const ts = normalizeWorkspaceTimeMs(conv.last_modified);
+    if (ts > latest) latest = ts;
+  }
+  return latest;
+}
+/** 无用户消息记录时的工作区兜底排序时间（最近访问 → 更新时间 → 创建时间） */
+export function workspaceFallbackMs(project: Project | null | undefined): number {
+  if (!project) return 0;
+  const cached = project.fallback_ms;
+  if (typeof cached === 'number' && Number.isFinite(cached)) return cached;
+  return computeWorkspaceFallbackMs(project);
+}
+/** 现算兜底排序时间（最近访问 → 更新时间 → 创建时间） */
+export function computeWorkspaceFallbackMs(project: Project | null | undefined): 
+number {
+  if (!project) return 0;
+  return (
+    normalizeWorkspaceTimeMs(project.last_accessed)
+    || normalizeWorkspaceTimeMs((project as any).updated_at)
+    || normalizeWorkspaceTimeMs(project.created_at)
+    || 0
+  );
+}
+/** 预计算排序键（U-05）：写 store 时算一次，比较器只读数值 */
+export type ProjectSortKeys = {
+  user_activity_ms: number;
+  fallback_ms: number;
+};
+/** 现算两个排序键（不做缓存读取，避免把旧值当新值） */
+export function computeProjectSortKeys(project: Project): ProjectSortKeys {
+  return {
+    user_activity_ms: computeWorkspaceUserActivityMs(project),
+    fallback_ms: computeWorkspaceFallbackMs(project),
+  };
+}
+/**
+ * 给项目补上预计算排序键（值未变化时返回原引用，避免无意义的新对象）。
+ *
+ * 必须在所有改写 `conversations` / `conversation_summary` / `last_user_activity` /
+ * `last_accessed` / `updated_at` / `created_at` 的写入点调用，否则排序会读到旧键。
+ */
+export function withProjectSortKeys<T extends Project>(project: T): T {
+  const keys = computeProjectSortKeys(project);
+  if (
+    project.user_activity_ms === keys.user_activity_ms
+    && project.fallback_ms === keys.fallback_ms
+  ) {
+    return project;
+  }
+  return { ...project, ...keys };
+}
+/** 工作区比较器（有用户消息记录优先；组内时间倒序） */
+export function compareWorkspacesByActivity(a: Project, b: Project): number {
+  const aActivity = workspaceUserActivityMs(a);
+  const bActivity = workspaceUserActivityMs(b);
+  if (aActivity > 0 && bActivity === 0) return -1;
+  if (aActivity === 0 && bActivity > 0) return 1;
+  if (aActivity !== bActivity) return bActivity - aActivity;
+  const aFallback = workspaceFallbackMs(a);
+  const bFallback = workspaceFallbackMs(b);
+  if (aFallback !== bFallback) return bFallback - aFallback;
+  const aKey = String(a.workspace_path || a.id || '');
+  const bKey = String(b.workspace_path || b.id || '');
+  return aKey < bKey ? -1 : aKey > bKey ? 1 : 0;
+}
+/** 返回按最近用户消息时间排序的新数组（不修改入参） */
+export function sortProjectsByActivity<T extends Project>(projects: T[]): T[] {
+  return [...(Array.isArray(projects) ? projects : [])].sort(compareWorkspacesByActivit
+y);
+}

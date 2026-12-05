@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>M17 通知中心</title>
+<link rel="stylesheet" href="_shared.css">
+<style>
+  body, .screen { background: #F4F6FA; }
+  .statusbar { background: #FFFFFF; }
+  .navbar { background: #FFFFFF; }
+
+  .toolbar { flex: 0 0 46px; height: 46px; display: flex; align-items: center; padding: 0 16px; background: #FFFFFF; border-bottom: 1px solid #EDEFF3; }
+  .toolbar .sum { flex: 1; font-size: 12px; color: #6B7280; }
+  .tbtn { font-size: 12px; font-weight: 600; padding: 0 8px; height: 30px; display: flex; align-items: center; }
+  .tbtn.blue { color: #3780FF; }
+  .tbtn.red { color: #D92D20; }
+
+  .list { flex: 1 1 auto; min-height: 0; overflow: hidden; padding: 10px 16px 0; }
+  .item { display: flex; align-items: flex-start; gap: 12px; background: #FFFFFF; border-radius: 14px; padding: 12px 14px; margin-bottom: 8px; box-shadow: 0 1px 4px rgba(16,24,40,.04); }
+  .iic { width: 36px; height: 36px; border-radius: 10px; background: #EBF2FF; color: #3780FF; display: flex; align-items: center; justify-content: center; flex: 0 0 36px; }
+  .imain { flex: 1; min-width: 0; }
+  .ititle { display: flex; align-items: center; gap: 8px; }
+  .ititle .tt { flex: 1; min-width: 0; font-size: 14px; color: #17181A; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ititle .tt.unread { font-weight: 700; }
+  .udot { width: 8px; height: 8px; border-radius: 50%; background: #3780FF; flex: 0 0 8px; }
+  .ibody { font-size: 12px; color: #6B7280; line-height: 18px; margin-top: 2px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .itime { font-size: 11px; color: #9CA3AF; margin-top: 4px; }
+</style>
+</head>
+<body>
+<div class="screen">
+  <div class="statusbar">
+    <span>9:41</span>
+    <span class="sb-right">
+      <span class="sb-bars"><i></i><i></i><i></i><i></i></span>
+      <span class="sb-wifi"><svg width="16" height="12" viewBox="0 0 16 12"><path d="M8 10.6l2-2.4a3 3 0 00-4 0l2 2.4z" fill="#17181A"/><path d="M8 4.2c1.6 0 3.1.6 4.2 1.7l1.4-1.6A8.3 8.3 0 008 2C5.8 2 3.8 2.8 2.4 4.3l1.4 1.6A6.1 6.1 0 018 4.2z" fill="#17181A"/></svg></span>
+      <span class="sb-batt"></span>
+    </span>
+  </div>
+
+  <div class="navbar">
+    <div class="nb-left">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#17181A" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5.4 8.4 12l6.6 6.6"/></svg>
+    </div>
+    <div class="nb-title">通知中心</div>
+  </div>
+
+  <div class="toolbar">
+    <span class="sum">3 条未读</span>
+    <span class="tbtn blue">全部已读</span>
+    <span class="tbtn red">清空</span>
+  </div>
+
+  <div class="list">
+    <div class="item">
+      <span class="iic">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.6A2.6 2.6 0 0 1 6.6 4h10.8A2.6 2.6 0 0 1 20 6.6v6.8a2.6 2.6 0 0 1-2.6 2.6H9.4L5.4 20v-4H6.6A2.6 2.6 0 0 1 4 13.4V6.6Z"/></svg>
+      </span>
+      <div class="imain">
+        <div class="ititle"><span class="tt unread">「示例工作区」有新消息</span><span class="udot"></span></div>
+        <div class="ibody">示例用户：季度报告的初稿已更新，请查看最新版本。</div>
+        <div class="itime">12 分钟前</div>
+      </div>
+    </div>
+
+    <div class="item">
+      <span class="iic">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.4"/><path d="m8.2 12.2 2.6 2.6 5-5.2"/></svg>
+      </span>
+      <div class="imain">
+        <div class="ititle"><span class="tt unread">「示例会话」回复完成</span><span class="udot"></span></div>
+        <div class="ibody">AI 已完成本轮回复，点击查看</div>
+        <div class="itime">35 分钟前</div>
+      </div>
+    </div>
+
+    <div class="item">
+      <span class="iic">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.4"/><path d="M12 7.6v5M12 16.2h.01"/></svg>
+      </span>
+      <div class="imain">
+        <div class="ititle"><span class="tt unread">有一项操作需要你确认</span><span class="udot"></span></div>
+        <div class="ibody">「示例会话」正在等待你的确认，请及时处理。</div>
+        <div class="itime">1 小时前</div>
+      </div>
+    </div>
+
+    <div class="item">
+      <span class="iic">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8.6 7h11M8.6 12h11M8.6 17h11"/><circle cx="4.8" cy="7" r="1"/><circle cx="4.8" cy="12" r="1"/><circle cx="4.8" cy="17" r="1"/></svg>
+      </span>
+      <div class="imain">
+        <div class="ititle"><span class="tt">任务已完成</span></div>
+        <div class="ibody">「整理会议纪要」已执行完成，可前往交付区查看。</div>
+        <div class="itime">2 小时前</div>
+      </div>
+    </div>
+
+    <div class="item">
+      <span class="iic">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.6" width="18" height="12" rx="2"/><path d="M9 20h6M12 16.6V20"/></svg>
+      </span>
+      <div class="imain">
+        <div class="ititle"><span class="tt">桌面端已离线</span></div>
+        <div class="ibody">桌面端连接已断开，点击查看设备</div>
+        <div class="itime">昨天 18:20</div>
+      </div>
+    </div>
+
+    <div class="item">
+      <span class="iic">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.4 16.4h11.2a1.4 1.4 0 0 0 1-2.4l-.8-.9V9.4a5.8 5.8 0 0 0-11.6 0v3.7l-.8.9a1.4 1.4 0 0 0 1 2.4Z"/><path d="M10.2 19.4a2 2 0 0 0 3.6 0"/></svg>
+      </span>
+      <div class="imain">
+        <div class="ititle"><span class="tt">系统通知</span></div>
+        <div class="ibody">知令Mobile V1.2.39 已发布，点击查看更新内容。</div>
+        <div class="itime">12-01 09:15</div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>M09 工作区会话聊天</title>
+<link rel="stylesheet" href="_shared.css">
+<style>
+  body, .screen { background: #FFFFFF; }
+
+  /* 头部：返回 + 会话标题/状态徽标 + 新建 + WS 在线点 */
+  .hdr { flex: 0 0 48px; height: 48px; display: flex; align-items: center; gap: 2px; padding: 0 12px 0 6px; border-bottom: 1px solid #EDEFF3; background: #fff; }
+  .hbtn { width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; color: #17181A; flex: 0 0 34px; }
+  .ht { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; padding: 0 2px; }
+  .ht .name { font-size: 17px; font-weight: 600; color: #17181A; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stat { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; color: #3498DB; flex: 0 0 auto; }
+  .wsdot { width: 8px; height: 8px; border-radius: 50%; background: #2ECC71; flex: 0 0 8px; margin-left: 2px; }
+
+  /* 等待交互提醒条 */
+  .banner { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; margin: 6px 10px 2px; padding: 7px 10px; border-radius: 8px; background: rgba(245,166,35,.14); border: 1px solid rgba(245,166,35,.50); color: #B26A00; }
+  .banner .bt { flex: 1; font-size: 13px; line-height: 18px; font-weight: 500; }
+  .banner .bact { font-size: 12px; font-weight: 600; padding: 3px 8px; border: 1px solid #B26A00; border-radius: 6px; }
+
+  .msgs { flex: 1 1 auto; min-height: 0; overflow: hidden; padding: 10px 12px 0; }
+
+  /* 用户轮次：全宽气泡 + 元信息 + Todo 折叠头 */
+  .ublock { margin-bottom: 14px; }
+  .ubub { background: #F3F3FF; border: 1px solid rgba(50,133,130,.55); border-radius: 14px; overflow: hidden; }
+  .utext { padding: 10px 12px; font-size: 15px; line-height: 22px; color: #17181A; }
+  .umeta { display: flex; align-items: center; gap: 4px; padding: 5px 12px 7px; border-top: 1px solid #EFEFF7; font-size: 11px; color: #B0B4BB; }
+  .todo { margin-top: -1px; border: 1px dashed rgba(50,133,130,.55); border-top: none; border-radius: 0 0 12px 12px; background: #FAF7FB; }
+  .todohead { display: flex; align-items: center; gap: 5px; padding: 6px 10px; font-size: 12px; font-weight: 600; color: #6B5B70; }
+
+  .arow { display: flex; flex-direction: column; gap: 8px; }
+  .md { font-size: 15px; line-height: 23px; color: #17181A; }
+  .md p { margin: 0; }
+  .md .li { display: flex; gap: 6px; }
+  .md .li i { font-style: normal; color: #6B7280; }
+  .md .gap { height: 6px; }
+
+  .toolgroup { display: flex; align-items: center; gap: 6px; background: rgba(0,0,0,.03); border: 1px solid rgba(0,0,0,.08); border-radius: 8px; padding: 8px 10px; font-size: 13px; color: #4B5563; }
+  .toolgroup .tg { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .flink { display: flex; align-items: center; gap: 5px; font-size: 13px; color: #3780FF; }
+
+  /* 工具确认卡片 */
+  .confirm { background: #F7F8FA; border: 1px solid rgba(0,0,0,.10); border-radius: 10px; padding: 9px 10px 8px; }
+  .ctitle { font-size: 14px; font-weight: 700; line-height: 20px; color: #17181A; }
+  .clines { margin-top: 5px; font-size: 12px; line-height: 17px; color: #4B5563; }
+  .chint { margin-top: 5px; font-size: 11px; line-height: 15px; color: #9CA3AF; }
+  .cactions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 7px; padding-top: 7px; border-top: 1px solid rgba(0,0,0,.08); }
+  .cbtn { min-width: 62px; text-align: center; padding: 5px 12px; border-radius: 5px; font-size: 12px; font-weight: 600; }
+  .cbtn.skip { border: 1px solid #C7CBD1; color: #4B5563; }
+  .cbtn.run { background: #3780FF; color: #fff; }
+
+  /* 输入区 */
+  .inputbar { flex: 0 0 auto; border-top: 1px solid #EDEFF3; background: #fff; padding: 8px 12px 10px; }
+  .chips { display: flex; align-items: center; gap: 3px; padding: 0 2px 7px; }
+  .chip { display: inline-flex; align-items: center; gap: 3px; height: 26px; padding: 0 6px; border-radius: 13px; background: #F4F6FA; border: 1px solid #E9ECF1; font-size: 11px; font-weight: 500; color: #6B7280; white-space: nowrap; flex: 0 0 auto; }
+  .chip.on { background: #EBF2FF; border-color: #CFE0FF; color: #3780FF; }
+  .usage { margin-left: auto; font-size: 10px; color: #B0B4BB; white-space: nowrap; }
+
+  .inrow { display: flex; align-items: center; height: 50px; border-radius: 25px; background: #F4F6FA; border: 1px solid #E9ECF1; padding: 0 5px 0 3px; }
+  .mic { width: 44px; height: 44px; border-radius: 22px; background: #EAF2FF; border: 1px solid #D8E5FF; display: flex; align-items: center; justify-content: center; color: #3780FF; flex: 0 0 44px; }
+  .ipt { flex: 1; min-width: 0; padding: 0 8px; font-size: 14px; color: #A6ABB3; white-space: nowrap; overflow: hidden; }
+  .att { width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; color: #6B7280; }
+  .send { width: 38px; height: 38px; border-radius: 19px; background: #3780FF; color: #fff; display: flex; align-items: center; justify-content: center; margin-left: 2px; }
+
+  .ti { display: flex; align-items: center; height: 22px; }
+</style>
+</head>
+<body>
+<div class="screen">
+  <div class="statusbar">
+    <span>9:41</span>
+    <span class="sb-right">
+      <span class="sb-bars"><i></i><i></i><i></i><i></i></span>
+      <span class="sb-wifi"><svg width="16" height="12" viewBox="0 0 16 12"><path d="M8 10.6l2-2.4a3 3 0 00-4 0l2 2.4z" fill="#17181A"/><path d="M8 4.2c1.6 0 3.1.6 4.2 1.7l1.4-1.6A8.3 8.3 0 008 2C5.8 2 3.8 2.8 2.4 4.3l1.4 1.6A6.1 6.1 0 018 4.2z" fill="#17181A"/></svg></span>
+      <span class="sb-batt"></span>
+    </span>
+  </div>
+
+  <div class="hdr">
+    <span class="hbtn">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></svg>
+    </span>
+    <div class="ht">
+      <span class="name">示例会话</span>
+      <span class="stat">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#3498DB" stroke-width="2.4" stroke-linecap="round"><path d="M20.2 12a8.2 8.2 0 1 1-2.4-5.8"/><path d="M20.4 4.2v4.2h-4.2"/></svg>
+        进行中
+      </span>
+    </div>
+    <span class="hbtn">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.4"/><path d="M12 8.4v7.2M8.4 12h7.2"/></svg>
+    </span>
+    <span class="wsdot"></span>
+  </div>
+
+  <div class="banner">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#B26A00" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.2"/><path d="M12 7.6v5M12 16.2v.1"/></svg>
+    <span class="bt">有一项操作需要你确认</span>
+    <span class="bact">立即处理</span>
+  </div>
+
+  <div class="msgs">
+    <div class="ublock">
+      <div class="ubub">
+        <div class="utext">把登录页的文案改成新版，并跑一遍 lint。</div>
+        <div class="umeta">10:24 · 用时 1分12秒 · 1.2K Tokens · ¥0.02</div>
+      </div>
+      <div class="todo">
+        <div class="todohead">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#6B5B70" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8.6 7h11M8.6 12h11M8.6 17h11"/><circle cx="4.8" cy="7" r="1"/><circle cx="4.8" cy="12" r="1"/><circle cx="4.8" cy="17" r="1"/></svg>
+          Tasks (3)
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#9CA3AF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+        </div>
+      </div>
+    </div>
+
+    <div class="arow">
+      <div class="md">
+        <p>已按新版文案更新登录页，并完成 lint 检查。</p>
+        <div class="gap"></div>
+        <div class="li"><i>·</i><span>登录页标题改为「欢迎回来」</span></div>
+        <div class="li"><i>·</i><span>协议勾选行补充《数据与隐私说明》入口</span></div>
+        <div class="li"><i>·</i><span>lint 通过：0 error / 0 warning</span></div>
+        <div class="gap"></div>
+        <p>读取设计稿后，我会继续核对间距与字号。</p>
+      </div>
+
+      <div class="toolgroup">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#6B7280" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m9.6 6 6 6-6 6"/></svg>
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#6B7280" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.7 13.1 5.4 8 8.1 2.9 5.4 8 2.7Z"/><path d="M2.9 9.9 8 12.6 13.1 9.9"/></svg>
+        <span class="tg">读取 2 个文件，修改 1 个文件，执行 1 条命令</span>
+      </div>
+
+      <div class="flink">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.4 3.6h7l4.2 4.2v12.6H6.4z"/><path d="M13.2 3.8v4.2h4.2"/></svg>
+        src/components/auth/AuthScreen.tsx
+      </div>
+
+      <div class="confirm">
+        <div class="ctitle">确认读取媒体文件</div>
+        <div class="clines">
+          工具：read_media_file<br>
+          文件：D:/work/demo/design/login-v2.png<br>
+          类型：图片（PNG）
+        </div>
+        <div class="chint">执行将立即运行该工具；跳过则本次不执行。</div>
+        <div class="cactions">
+          <span class="cbtn skip">跳过</span>
+          <span class="cbtn run">执行</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="inputbar">
+    <div class="chips">
+      <span class="chip">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#6B7280" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.4 20.2 7.7 12 12 3.8 7.7 12 3.4Z"/><path d="m3.8 12 8.2 4.3 8.2-4.3M3.8 16.3l8.2 4.3 8.2-4.3"/></svg>
+        智能体
+      </span>
+      <span class="chip">自动
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#9CA3AF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+      </span>
+      <span class="chip on">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#3780FF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9.2 17.4h5.6M10.2 20.4h3.6M12 3.6a5.7 5.7 0 0 0-3.3 10.3c.5.4.8.9.8 1.5v.5h5v-.5c0-.6.3-1.1.8-1.5A5.7 5.7 0 0 0 12 3.6Z"/></svg>
+        推理档位·中
+      </span>
+      <span class="usage">Σ 12.8K Tokens · ¥0.12</span>
+    </div>
+    <div class="inrow">
+      <span class="mic">
+        <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9.2" y="3.2" width="5.6" height="10" rx="2.8"/><path d="M6.2 11.2a5.8 5.8 0 0 0 11.6 0M12 17v3.4"/></svg>
+      </span>
+      <span class="ipt">输入消息…</span>
+      <span class="att">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19.6 11.4 12 19a4.2 4.2 0 0 1-5.9-6l7.5-7.5a2.8 2.8 0 0 1 4 4L10 17a1.4 1.4 0 0 1-2-2l6.9-6.9"/></svg>
+      </span>
+      <span class="send">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 18.6V6M6.6 11.4 12 6l5.4 5.4"/></svg>
+      </span>
+    </div>
+  </div>
+
+  <div class="tabbar">
+    <div class="tab">
+      <span class="ti"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.6 18.4h9.4a3.9 3.9 0 0 0 .7-7.74 4.9 4.9 0 0 0-9.42-.9A3.62 3.62 0 0 0 6.6 18.4Z"/><rect x="9.9" y="10.6" width="3.2" height="5.2" rx="1.6"/><path d="M8.6 13.6a2.9 2.9 0 0 0 5.8 0"/></svg></span>
+      <span>司诏</span>
+    </div>
+    <div class="tab on">
+      <span class="ti"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.4 7.4A1.8 1.8 0 0 1 5.2 5.6h3.9l2 2.2h7.7a1.8 1.8 0 0 1 1.8 1.8v7.6a1.8 1.8 0 0 1-1.8 1.8H5.2a1.8 1.8 0 0 1-1.8-1.8V7.4Z"/></svg></span>
+      <span>工作区</span>
+    </div>
+    <div class="tab">
+      <span class="ti"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.6A2.6 2.6 0 0 1 6.6 4h10.8A2.6 2.6 0 0 1 20 6.6v6.8a2.6 2.6 0 0 1-2.6 2.6H9.4L5.4 20v-4H6.6A2.6 2.6 0 0 1 4 13.4V6.6Z"/></svg></span>
+      <span>问答</span>
+    </div>
+    <div class="tab">
+      <span class="ti"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.2" r="3.4"/><path d="M5.4 19.6c0-3.2 3-5.4 6.6-5.4s6.6 2.2 6.6 5.4"/></svg></span>
+      <span>我</span>
+    </div>
+    <div class="home-ind"></div>
+  </div>
+</div>
+</body>
+</html>

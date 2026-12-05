@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>M15 钱包与充值</title>
+<link rel="stylesheet" href="_shared.css">
+<style>
+  body, .screen { background: #F4F6FA; }
+  .statusbar { background: #FFFFFF; }
+  .navbar { background: #FFFFFF; }
+  .content { padding: 0 0 16px; overflow: hidden; }
+
+  .balance { margin: 16px; padding: 22px 24px 24px; border-radius: 14px; background: #3780FF; color: #FFFFFF; text-align: center; box-shadow: 0 8px 20px rgba(55,128,255,.22); }
+  .balance .label { font-size: 12px; opacity: .82; }
+  .balance .value { font-size: 40px; font-weight: 700; line-height: 52px; margin-top: 4px; letter-spacing: .5px; }
+  .balance .hint { font-size: 11px; opacity: .7; margin-top: 2px; }
+
+  .sec { padding: 14px 20px 15px; background: #FFFFFF; border-bottom: 1px solid #EDEFF3; }
+  .sec-title { font-size: 12px; font-weight: 600; color: #6B7280; }
+  .cells { display: flex; justify-content: space-around; margin-top: 12px; }
+  .cell { flex: 1; text-align: center; }
+  .cell .n { font-size: 22px; font-weight: 700; line-height: 28px; }
+  .cell .n.green { color: #12B76A; }
+  .cell .n.gray { color: #6B7280; }
+  .cell .n.red { color: #D92D20; }
+  .cell .n.light { color: #9CA3AF; }
+  .cell .l { font-size: 11px; color: #6B7280; margin-top: 1px; }
+  .cell .a { font-size: 11px; color: #9CA3AF; margin-top: 1px; }
+
+  .entries { background: #FFFFFF; }
+  .erow { display: flex; align-items: center; gap: 12px; padding: 14px 20px; border-bottom: 1px solid #F1F3F6; }
+  .erow:last-child { border-bottom: none; }
+  .eic { width: 36px; height: 36px; border-radius: 10px; display: flex; align-items: center; justify-content: center; flex: 0 0 36px; }
+  .eic.orange { background: #FFF3E5; color: #F79009; }
+  .eic.green { background: #E7F8EF; color: #12B76A; }
+  .eic.blue { background: #EBF2FF; color: #3780FF; }
+  .eic.gray { background: #F1F3F6; color: #6B7280; }
+  .et { flex: 1; font-size: 15px; font-weight: 500; }
+  .arw { color: #C7CBD1; display: flex; }
+
+  .foot { text-align: center; font-size: 11px; color: #B0B4BB; margin-top: 14px; }
+</style>
+</head>
+<body>
+<div class="screen">
+  <div class="statusbar">
+    <span>9:41</span>
+    <span class="sb-right">
+      <span class="sb-bars"><i></i><i></i><i></i><i></i></span>
+      <span class="sb-wifi"><svg width="16" height="12" viewBox="0 0 16 12"><path d="M8 10.6l2-2.4a3 3 0 00-4 0l2 2.4z" fill="#17181A"/><path d="M8 4.2c1.6 0 3.1.6 4.2 1.7l1.4-1.6A8.3 8.3 0 008 2C5.8 2 3.8 2.8 2.4 4.3l1.4 1.6A6.1 6.1 0 018 4.2z" fill="#17181A"/></svg></span>
+      <span class="sb-batt"></span>
+    </span>
+  </div>
+
+  <div class="navbar">
+    <div class="nb-left">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#17181A" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5.4 8.4 12l6.6 6.6"/></svg>
+    </div>
+    <div class="nb-title">钱包</div>
+  </div>
+
+  <div class="content">
+    <div class="balance">
+      <div class="label">账户余额</div>
+      <div class="value">¥0.00</div>
+    </div>
+
+    <div class="sec">
+      <div class="sec-title">Token券 (3)</div>
+      <div class="cells">
+        <div class="cell">
+          <div class="n green">2</div>
+          <div class="l">活跃</div>
+          <div class="a">¥45.00</div>
+        </div>
+        <div class="cell">
+          <div class="n gray">1</div>
+          <div class="l">休眠</div>
+          <div class="a">¥20.00</div>
+        </div>
+        <div class="cell">
+          <div class="n red">0</div>
+          <div class="l">已耗尽</div>
+          <div class="a">&nbsp;</div>
+        </div>
+        <div class="cell">
+          <div class="n light">0</div>
+          <div class="l">已过期</div>
+          <div class="a">&nbsp;</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="entries">
+      <div class="erow">
+        <span class="eic orange">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.8" y="6" width="18.4" height="12" rx="2.2"/><path d="M2.8 10.2h18.4M16.4 14.6h1.8"/></svg>
+        </span>
+        <span class="et">充值</span>
+        <span class="arw"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9.6 6 6 6-6 6"/></svg></span>
+      </div>
+      <div class="erow">
+        <span class="eic green">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.4 8.2V6.8A1.4 1.4 0 0 1 4.8 5.4h14.4a1.4 1.4 0 0 1 1.4 1.4v1.4a2.6 2.6 0 0 0 0 5.2v1.4a1.4 1.4 0 0 1-1.4 1.4H4.8a1.4 1.4 0 0 1-1.4-1.4v-1.4a2.6 2.6 0 0 0 0-5.2Z"/><path d="M14.6 5.6v12.4" stroke-dasharray="2 2.4"/></svg>
+        </span>
+        <span class="et">兑换券码</span>
+        <span class="arw"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9.6 6 6 6-6 6"/></svg></span>
+      </div>
+      <div class="erow">
+        <span class="eic blue">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4.6h6.2l9.4 9.4-6.2 6.2L4 10.8V4.6Z"/><circle cx="8.2" cy="8.8" r="1.3"/></svg>
+        </span>
+        <span class="et">Token券管理</span>
+        <span class="arw"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9.6 6 6 6-6 6"/></svg></span>
+      </div>
+      <div class="erow">
+        <span class="eic gray">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.8 12a8.2 8.2 0 1 0 2.4-5.8M3.6 4.2v4.2h4.2"/><path d="M12 8v4.4l3.2 1.9"/></svg>
+        </span>
+        <span class="et">充值记录</span>
+        <span class="arw"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9.6 6 6 6-6 6"/></svg></span>
+      </div>
+    </div>
+
+  </div>
+</div>
+</body>
+</html>
